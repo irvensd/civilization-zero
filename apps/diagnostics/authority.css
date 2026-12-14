@@ -1,0 +1,115 @@
+/* The tools share one footprint, with context and feedback stacked above the active panel. */
+#brush-preview{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.authority{position:absolute;bottom:16px;left:calc(50% + 19px);transform:translateX(-50%);width:min(492px,calc(100% - 172px));z-index:2}
+.authority .powers,.authority .feedback{position:relative;inset:auto;transform:none;width:100%}
+.authority .feedback{position:absolute;bottom:calc(100% + 8px)}
+.authority .feedback p{font-size:12px;padding:6px 12px}
+.authority .powers{display:block;padding:6px 10px 8px;background:linear-gradient(166deg,#193345f9,#0d202dfc 48%,#08141ffd);box-shadow:0 5px 25px #04142788,inset 0 1px 0 #ffe5ac29;border-radius:18px}
+.authority .powers:after{inset:3px}
+.tool-nav,.power-row,.subject,.biomes,.brush-options,#gifts,#orders,#tools-world,.mode{display:flex;align-items:center;justify-content:space-between}
+.tool-nav{border-bottom:1px solid var(--line);padding-bottom:4px;gap:3px}
+.tool-nav button,.mode{font-size:12px;font-weight:650;color:#b6c9d3;height:31px;padding:5px 9px;gap:4px}
+.mode{padding:0 2px 0 6px;color:var(--gold);position:relative}
+.mode svg{width:17px;pointer-events:none;position:absolute}
+.mode select{font-weight:750;color:inherit;font-size:13px;padding:3px 1px 3px 22px;background:transparent;border:0}
+.mode option{background:#102330}
+#undo{padding:5px 7px;border-left:1px solid var(--line);border-radius:0 6px 6px 0}
+#undo svg{width:17px}
+.authority :is(.tool-nav,.biomes,#tools-world,#gifts,.brush-options) button[aria-pressed=true]{color:#ffdb97;background:linear-gradient(150deg,#efb75132,#e69b3612);border-color:#ffdc9252}
+.power-row{padding:8px 0 0;justify-content:space-around}
+.power-row button,.power-row .extra{flex:1;gap:4px;display:flex;flex-direction:column;font-size:12px;padding:4px 0 1px;min-width:0}
+#create{--tone:#97f0ce;--shade:#167b68}
+#restore{--tone:#ffa6bc;--shade:#a63a68}
+.power-row .extra span{display:grid;place-items:center;width:46px;height:46px;border-radius:50%;background:radial-gradient(ellipse at 50% 95%,var(--shade),#0c1825 91%);color:var(--tone);border:1px solid var(--tone);box-shadow:0 0 0 2px #09131d,0 0 0 3px color-mix(in srgb,var(--tone) 28%,transparent), inset 0 0 7px var(--shade)}
+.power-row .extra svg{width:55%;height:55%}
+.power-row .extra[aria-pressed=true] span,.power-row .extra:hover span{box-shadow:0 0 15px var(--shade),0 0 0 2px var(--tone)}
+#observe-note,#cooldown{padding:8px 5px;text-align:center;font-size:12px;color:var(--gold)}
+.biomes,#tools-world,#gifts{padding:6px 0 0;gap:2px}
+.biomes button,#tools-world button,#gifts button,#pan-tool{flex:1;flex-direction:column;gap:4px;font-size:11px;color:#d9e5e9;padding:6px 1px}
+.biomes svg,#tools-world svg,#gifts svg{width:21px;height:21px;color:var(--tint,#f4cd84)}
+[data-brush=plains]{--tint:#c6ee81}[data-brush=forest],[data-brush=herd],[data-law=needs]{--tint:#7de6ad}
+[data-brush=highland],[data-law=knowledge],#teleport{--tint:#cbbaff}
+[data-brush=spring],[data-gift=immortal],[data-law=protection]{--tint:#9aeaff}
+[data-brush=ocean]{--tint:#74bfff}
+[data-gift=heal],[data-law=heal]{--tint:#fea297}
+#tools-world button{height:76px;font-size:12px;gap:8px}
+#tools-world svg{width:25px;height:25px}
+.brush-options{gap:12px;padding:3px 5px 0}
+.brush-options label{white-space:nowrap;font-size:12px}
+#diameter{display:inline-block;min-width:20px;text-align:center;color:var(--gold)}
+#pan-tool{padding:4px 9px;flex-direction:row}#pan-tool svg{width:14px}
+.subject{gap:6px;padding:7px 2px 0}
+.subject select{width:32%;flex-grow:1;font-size:12px;padding:6px}
+.subject button{font-size:12px;padding:6px 10px}
+#vitals-mini{font-size:11px;color:var(--gold);white-space:nowrap}
+#control-person{width:100%;margin:6px 0}
+#orders{border-top:1px solid var(--line);margin-top:5px;padding:8px 3px 2px;gap:10px}
+#orders button{font-size:11px;line-height:1.2;padding:4px 1px;background:#a8d7ff0e;border-color:#b4d5e42e;min-height:27px}
+#orders button:hover{background:#efb75125}
+.dpad{display:grid;grid-template-columns:repeat(3,31px);gap:3px}
+#orders .dpad button{font-size:17px;color:var(--gold);padding:0}
+[data-order=north]{grid-area:1 / 2}
+[data-order=west]{grid-area:2 / 1}
+[data-order=wait]{grid-area:2 / 2}
+[data-order=east]{grid-area:2 / 3}
+[data-order=south]{grid-area:3 / 2}
+.actions{flex:1;display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.actions small{grid-column:1/-1;color:#a2b5c2;font-size:11px}
+#trait-list{display:grid;gap:9px;margin:14px 0}
+#trait-list label{display:grid;grid-template-columns:100px 1fr 36px;gap:8px;align-items:center;text-transform:capitalize;color:#e4e7e6}
+#trait-list output{text-align:right;color:var(--gold)}
+#edit-form button{width:100%}
+@media(min-width:700px) and (max-height:800px){
+  .authority{bottom:10px}
+  .power-row .extra span{width:40px;height:40px}
+  .authority .powers{padding:5px 9px}
+  .tool-nav{padding-bottom:2px}
+}
+@media(min-width:941px) and (max-width:1030px){
+  .tool-nav button{padding:4px}
+  #mini{width:75px}
+}
+@media(max-width:699px){
+  .authority{width:calc(100% - 14px);bottom:max(8px,env(safe-area-inset-bottom));left:50%}
+  .authority .powers{padding:5px 6px 7px}
+  .authority .power-row button{width:auto;font-size:11px}
+  .power-row .extra span{width:36px;height:36px}
+  .tool-nav{gap:0}.tool-nav button,.mode,.mode select{font-size:11px}
+  .tool-nav button,#undo{padding:3px 5px}.mode{padding:0 1px}
+  .mode svg{width:14px}.mode select{padding-left:16px}
+  .biomes button,#tools-world button,#gifts button{font-size:10px}
+  #orders{gap:6px;padding:6px 0 0}
+  .actions{gap:3px}#orders .actions button{font-size:10px}
+  .dpad{grid-template-columns:repeat(3,28px)}
+  #vitals-mini{font-size:10px;white-space:normal;max-width:38%}
+  .navigator{display:none}
+  .ocean #locate,.ocean .zoom{bottom:calc(var(--dock-height,120px) + 22px)}
+  .authority .feedback{width:calc(100% - 90px);left:50%;transform:translateX(-50%);bottom:calc(100% + 4px)}
+  .authority .feedback p{font-size:11px;padding:4px 7px}
+}
+@media(max-width:360px){
+  .tool-nav button,#undo{font-size:10px;padding-inline:3px}
+  .mode svg{display:none}.mode select{padding-left:0}
+  .biomes button{font-size:9px}
+}
+@media(max-height:625px) and (min-width:700px){
+  .authority{bottom:6px;width:min(512px,calc(100% - 180px))}
+  .power-row button,.power-row .extra{flex-direction:row;font-size:11px;padding:1px;gap:5px}
+  .power-row .extra span{height:30px;width:30px}
+  .authority .powers{padding:3px 8px 5px}
+  #orders{position:absolute;bottom:calc(100% + 4px);inset-inline:0;background:#0c1c29ed;border-radius:12px;padding:5px}
+  .authority:has(#orders:not([hidden])) .feedback{bottom:calc(100% + 104px)}
+  #tools-world button{height:49px;gap:3px}
+  .biomes button,#gifts button{padding-block:1px}
+}
+#smite{--tint:#fc977d}
+#orders #walk[aria-pressed=true]{color:var(--gold);border-color:var(--gold)}
+#marker{max-width:145px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#marker,#tile-info{min-width:0}
+#trait-list input{margin:0}
+@media(max-width:699px){
+  #gifts{gap:0}
+  #gifts button{padding:5px 0}
+  #gifts svg{width:18px;height:18px}
+  #marker{max-width:90px}
+}

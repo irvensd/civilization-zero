@@ -4,14 +4,14 @@ import {
   BookOpen, FolderOpen, Maximize, Minimize, FastForward, Pause, Play, Clock3, X, CloudSun,
   ChartNoAxesCombined, Save, FolderInput, Download, History, Map, ChevronRight, ChevronDown, Sprout, Skull,
   House, HeartPulse, Waves, Compass, ScrollText, TriangleAlert, Bird, Leaf, Snowflake, Moon, ArrowUpRight,
-  PanelRightClose, PanelRightOpen, Telescope, Mountain, Heart, Footprints, Globe, Church, GitFork, Dices,
+  Crown, Infinity, Undo2, UserRound, WandSparkles, Shield, Sparkles, TentTree, UserPlus, PersonStanding, Hourglass, Hand, Pencil, Fish, PanelRightClose, PanelRightOpen, Telescope, Mountain, Heart, Footprints, Globe, Church, GitFork, Dices,
 } from 'lucide';
 
 const icons = {Users, Network, Trees, Castle, Sun, Wheat, Droplet, Plus, Minus, Crosshair, CircleHelp,
   BookOpen, FolderOpen, Maximize, Minimize, FastForward, Pause, Play, Clock3, X, CloudSun,
   ChartNoAxesCombined, Save, FolderInput, Download, History, Map, ChevronRight, ChevronDown, Sprout, Skull,
   House, HeartPulse, Waves, Compass, ScrollText, TriangleAlert, Bird, Leaf, Snowflake, Moon, ArrowUpRight,
-  PanelRightClose, PanelRightOpen, Telescope, Mountain, Heart, Footprints, Globe, Church, GitFork, Dices};
+  Crown, Infinity, Undo2, UserRound, WandSparkles, Shield, Sparkles, TentTree, UserPlus, PersonStanding, Hourglass, Hand, Pencil, Fish, PanelRightClose, PanelRightOpen, Telescope, Mountain, Heart, Footprints, Globe, Church, GitFork, Dices};
 export function icon(key: keyof typeof icons) {
   const node = createElement(icons[key]);
   node.setAttribute('aria-hidden','true');

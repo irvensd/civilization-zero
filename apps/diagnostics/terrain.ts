@@ -72,7 +72,8 @@ export function landscape(canvas: HTMLCanvasElement, terrain: Uint8Array, elevat
       const slope = d>1 ? (z-peaks[i-1])*1.4 + (z-peaks[i-width])*.75 : 0;
       const light = Math.max(-.75,Math.min(.83,slope*.095)) + grain*.046 + broad*.1 + detail*.105;
       const snow = clamp((h+ridge*60+detail*15+fine*5-(winter ? 155 : 235))/26);
-      const sand = smooth(clamp(1-(d-.2)*scale/10 + fine*.24+grain*.11));
+      const beach = terrain[Math.round(py)*size+Math.round(px)] === 1 ? .72 + fine*.14 : 0;
+      const sand = Math.max(beach, smooth(clamp(1-(d-.2)*scale/10 + fine*.24+grain*.11)));
       const stone = 1-snow;
       const value = 1 - light;
       r=mix(mix(meadow[0],pines[0],forest),143*stone+239*snow,mountain)*value;

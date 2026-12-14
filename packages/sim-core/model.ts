@@ -1,7 +1,8 @@
+import type { GodCommand, GodState } from './authority.ts';
 import type { Social } from './personality.ts';
 import { mix32 } from './random.ts';
 
-export const VERSIONS = Object.freeze({ schema: 11, rules: 11, generator: 9, random: 1 });
+export const VERSIONS = Object.freeze({ schema: 12, rules: 12, generator: 9, random: 1 });
 export const HOURS_PER_DAY = 24;
 export const DAYS_PER_YEAR = 365;
 export const HOURS_PER_YEAR = HOURS_PER_DAY * DAYS_PER_YEAR;
@@ -79,7 +80,7 @@ export const INVENTED_NAMES = Object.freeze(['Sun Path', 'River Covenant', 'Ston
   'Mountain Oath', 'Star Choir', 'Deep Water', 'Ash Garden', 'Long Road', 'First Fire', 'Salt Covenant',
   'Moon Well', 'Thunder Drum', 'Green Shoot', 'Quiet Stone', 'Dawn Chant', 'Rain Keeper', 'Iron Oath',
   'Hearth Song', 'Wanderers\u2019 Creed', 'Two Hands', 'Open Bowl', 'Night Watch']);
-export const CAUSES = ['hunger', 'thirst', 'multiple', 'old-age', 'violence', 'illness'] as const;
+export const CAUSES = ['hunger', 'thirst', 'multiple', 'old-age', 'violence', 'illness', 'judgment'] as const;
 export type Cause = (typeof CAUSES)[number];
 export type Action = 'consume' | 'gather' | 'move' | 'rest' | 'wait' | 'share' | 'collect-wood' | 'build'
   | 'attack' | 'trade' | 'steal' | 'stock' | 'withdraw';
@@ -111,7 +112,8 @@ export interface Government { id: number; tile: number; leader: number; formed: 
 export interface Religion { id: number; name: string; kind: WorldFaith | 'invented'; founder: number; founded: number; tenet: Tenet }
 export interface Totals { food: number; water: number }
 /** A divine act is logged with its tick so replay reproduces the world exactly. */
-export interface DivineAct { tick: number; power: Divine; tile: number }
+export type DivineAct = { tick: number; power: Divine; tile: number }
+  | { tick: number; power: 'god'; tile: number; command: GodCommand };
 export interface Sign { tile: number; tick: number }
 /** A stall at a shelter. It swaps one unit of its good for one unit of the other resource. */
 export interface Business {
@@ -145,6 +147,7 @@ export type EventFact =
   | { kind: 'tech-discovered'; agent: number; tile: number; tech: Tech }
   | { kind: 'religion-founded'; agent: number; tile: number; religion: number; name: string; from?: number | null }
   | { kind: 'converted'; agent: number; tile: number; religion: number; name: string }
+  | { kind: 'miracle'; tile: number; message: string; agent?: number }
   | { kind: 'sign'; power: Divine; tile: number; food: number; water: number }
   | { kind: 'government-formed'; agent: number; tile: number; law: Law };
 export type WorldEvent = EventFact & { tick: number; seq: number };
@@ -158,7 +161,7 @@ export interface Summary {
 export interface State {
   config: WorldConfig; tick: number; nextEvent: number; founderRandomState: number; grid: Grid; agents: Agent[];
   ledger: Ledger; shelters: Shelter[]; businesses: Business[]; tech: Tech[]; religions: Religion[]; governments: Government[]; tallies: Tallies;
-  divine: DivineAct[]; signs: Sign[]; chronicle: WorldEvent[];
+  god?: GodState; divine: DivineAct[]; signs: Sign[]; chronicle: WorldEvent[];
 }
 
 export function ageAt(agent: Pick<Agent, 'born' | 'initialAge'>, tick: number): number { return agent.initialAge + tick - agent.born; }

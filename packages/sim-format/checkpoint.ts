@@ -1,3 +1,4 @@
+import { readCommand } from '../sim-core/authority.ts';
 import { BOND_LIMIT, MEMORY_SLOTS, MOMENTS, personality } from '../sim-core/personality.ts';
 import type { Social } from '../sim-core/personality.ts';
 import { integer, object, resolveConfig } from '../sim-core/config.ts';
@@ -13,7 +14,7 @@ const reasons = ['reserves', 'exploration', 'known-resource', 'need', 'fatigue',
 const outcomes = ['applied', 'unavailable'] as const;
 const eventKinds = ['resource-discovered', 'resource-depleted', 'death', 'shared', 'shelter-built', 'family-formed', 'birth',
   'fight', 'theft', 'fell-ill', 'business-opened', 'business-closed', 'business-inherited', 'trade', 'tech-discovered',
-  'religion-founded', 'converted', 'sign', 'government-formed'] as const;
+  'religion-founded', 'converted', 'sign', 'miracle', 'government-formed'] as const;
 const targeting = new Set(['share', 'attack', 'trade', 'steal', 'stock', 'withdraw']);
 const resources = ['food', 'water'] as const;
 
@@ -49,7 +50,7 @@ function encodeGrid(grid: Grid): Record<(typeof gridKeys)[number], string> {
 function canonicalPayload(state: State) {
   const { config, tick, nextEvent, founderRandomState, grid, agents, ledger, shelters, businesses, tech, religions, governments, tallies, divine, signs, chronicle } = state;
   return { config, tick, nextEvent, founderRandomState, grid: encodeGrid(grid),
-    agents: agents.filter(a => !a.death), archive: agents.filter(a => a.death), ledger, shelters, businesses, tech, religions, governments, tallies, divine, signs, chronicle };
+    agents: agents.filter(a => !a.death), archive: agents.filter(a => a.death), ledger, shelters, businesses, tech, religions, governments, tallies, divine, signs, chronicle, ...(state.god ? { god: state.god } : {}) };
 }
 
 function canonicalJSON(value: unknown): string {
@@ -76,7 +77,7 @@ export async function encodeSave(state: State): Promise<string> {
   return text;
 }
 
-function loadGrid(value: unknown, size: number): Grid {
+function loadGrid(value: unknown, size: number, edited: boolean): Grid {
   const obj = object(value, 'grid');
   const n = size * size;
   const expected = Math.ceil(n / 3) * 4;
@@ -100,6 +101,7 @@ function loadGrid(value: unknown, size: number): Grid {
     }
     if (terrain[tile]) { if (first < 0) first = tile; land++; }
   }
+  if (edited && land > 0) return grid; // Intentional islands and channels are valid after painting.
   if (land < n / 5) throw new Error('Missing viable mainland');
   const reached = new Uint8Array(n);
   const queue = [first];
@@ -137,7 +139,7 @@ function loadSocial(value: unknown, id: number, count: number, born: number, unt
     legacy: integer(raw.legacy, -25, 25, 'family reputation'), bonds, moments };
 }
 
-function loadAgent(value: unknown, i: number, grid: Grid, tick: number, count: number, legacySeed?: number): Agent {
+function loadAgent(value: unknown, i: number, grid: Grid, tick: number, count: number, edited: boolean, created: number | undefined, legacySeed?: number): Agent {
   const obj = object(value, 'agent');
   const id = integer(obj.id, i + 1, i + 1, 'agent id');
   function tileField(raw: unknown, field: string): number {
@@ -159,13 +161,14 @@ function loadAgent(value: unknown, i: number, grid: Grid, tick: number, count: n
   const rawDeath = obj.death === null ? null : object(obj.death, 'death');
   const action = rawDecision === null ? null : tag(rawDecision.kind, actions, 'action');
   const decision = rawDecision && action && { kind: action, reason: tag(rawDecision.reason, reasons, 'reason'),
-    score: integer(rawDecision.score, 0, 2048, 'score'), tile: tileField(rawDecision.tile, 'decision tile'),
+    score: integer(rawDecision.score, 0, 2048, 'score'), tile: edited ? integer(rawDecision.tile, 0, grid.terrain.length - 1, 'past target') : tileField(rawDecision.tile, 'decision tile'),
     resource: rawDecision.resource === null ? null : tag(rawDecision.resource, resources, 'resource'),
     outcome: tag(rawDecision.outcome, outcomes, 'outcome'), tick: integer(rawDecision.tick, 1, tick, 'decision tick'),
     ...(targeting.has(action) ? { target: integer(rawDecision.target, 1, MAX_PERSON_ID, 'target') } : {}) };
-  const born = integer(obj.born, id <= FOUNDERS ? 0 : 1, id <= FOUNDERS ? 0 : tick, 'birth tick');
-  const initialAge = integer(obj.initialAge, 0, id <= FOUNDERS ? 28 * HOURS_PER_YEAR : 0, 'starting age');
-  const generation = integer(obj.generation, id <= FOUNDERS ? 1 : 2, id <= FOUNDERS ? 1 : MAX_PERSON_ID, 'generation');
+  const born = integer(obj.born, created ?? (id <= FOUNDERS ? 0 : 1), created ?? (id <= FOUNDERS ? 0 : tick), 'birth tick');
+  const firstGeneration = id <= FOUNDERS || created !== undefined;
+  const initialAge = integer(obj.initialAge, 0, firstGeneration ? 28 * HOURS_PER_YEAR : 0, 'starting age');
+  const generation = integer(obj.generation, firstGeneration ? 1 : 2, firstGeneration ? 1 : MAX_PERSON_ID, 'generation');
   const temper = integer(obj.temper, 0, 100, 'temper');
   const genius = integer(obj.genius, 0, 100, 'genius');
   const openness = integer(obj.openness, 0, 100, 'openness');
@@ -180,8 +183,8 @@ function loadAgent(value: unknown, i: number, grid: Grid, tick: number, count: n
   const lastFight = obj.lastFight === null ? null : integer(obj.lastFight, born + 1, tick, 'last fight');
   const grudge = obj.grudge === null ? null : integer(obj.grudge, 1, MAX_PERSON_ID, 'grudge');
   const ids = obj.parents === null ? [] : array(obj.parents, 2, 'parents');
-  if (id <= FOUNDERS ? obj.parents !== null : ids.length !== 2) throw new Error('Invalid parents');
-  const parents: [number, number] | null = id <= FOUNDERS ? null : [integer(ids[0], 1, id - 1, 'parent'), integer(ids[1], 1, id - 1, 'parent')];
+  if (firstGeneration ? obj.parents !== null : ids.length !== 2) throw new Error('Invalid parents');
+  const parents: [number, number] | null = firstGeneration ? null : [integer(ids[0], 1, id - 1, 'parent'), integer(ids[1], 1, id - 1, 'parent')];
   if (parents && parents[0] >= parents[1]) throw new Error('Invalid parent order');
   const pairedAt = obj.pairedAt === null ? null : integer(obj.pairedAt, born, tick, 'pair date');
   if ((partners.length === 0) !== (pairedAt === null)) throw new Error('Invalid pairing date');
@@ -192,12 +195,12 @@ function loadAgent(value: unknown, i: number, grid: Grid, tick: number, count: n
     const entry = object(obj.plan, 'plan');
     return { kind: tag(entry.kind, PLAN_KINDS, 'plan'), until: integer(entry.until, tick + 1, tick + 2 * HOURS_PER_DAY, 'plan end') };
   })();
-  const death = rawDeath && { tick: integer(rawDeath.tick, 1, tick, 'death tick'), cause: tag(rawDeath.cause, CAUSES, 'cause') };
+  const death = rawDeath && { tick: integer(rawDeath.tick, rawDeath.cause === 'judgment' ? born : 1, tick, 'death tick'), cause: tag(rawDeath.cause, CAUSES, 'cause') };
   const health = integer(obj.health, 0, MAX_HEALTH, 'health');
   if ((death !== null) !== (health === 0) || ((sick === 0) !== (severity === 0)) ||
     (sick > 0 && (health === 0 || death !== null))) throw new Error('Inconsistent health status');
   const food = integer(obj.food, 0, LOAD_LIMIT, 'carried food'), water = integer(obj.water, 0, LOAD_LIMIT, 'carried water');
-  if ((death && (death.tick <= born || food > 0 || water > 0 || wood > 0 || partners.length > 0 || grudge !== null || plan !== null)) ||
+  if ((death && ((death.tick <= born && death.cause !== 'judgment') || food > 0 || water > 0 || wood > 0 || partners.length > 0 || grudge !== null || plan !== null)) ||
     (tick === born ? Boolean(decision) : decision?.tick !== (death?.tick ?? tick))) throw new Error('Inconsistent agent status');
   const social = legacySeed === undefined ? loadSocial(obj.social, id, count, born, death?.tick ?? tick) : personality(legacySeed, id);
   return { id, social, name: string(obj.name, 80, 'agent name'), tile: tileField(obj.tile, 'agent tile'), sex, religion,
@@ -214,7 +217,8 @@ export async function decodeSave(text: string): Promise<State> {
   if (envelope.magic !== MAGIC) throw new Error('Not a Civilization Zero checkpoint');
   const versions = object(envelope.versions, 'versions');
   const legacy = versions.schema === 10 && versions.rules === 10;
-  const expected = legacy ? { ...VERSIONS, schema: 10, rules: 10 } : VERSIONS;
+  const prior = legacy || (versions.schema === 11 && versions.rules === 11);
+  const expected = prior ? { ...VERSIONS, schema: versions.schema, rules: versions.rules } : VERSIONS;
   for (const [key, v] of Object.entries(expected)) {
     if (versions[key] !== v) throw new Error(`Incompatible checkpoint ${key} version`);
   }
@@ -222,18 +226,48 @@ export async function decodeSave(text: string): Promise<State> {
   const config = resolveConfig(obj.config);
   const tick = integer(obj.tick, 0, MAX_TICK, 'tick');
   if (legacy) config.socialAfter = tick;
-  const nextEvent = integer(obj.nextEvent, 1, 1 + 16 * MAX_LIVING * tick, 'event sequence');
-  const founderRandomState = integer(obj.founderRandomState, 1, 0xffffffff, 'random state');
-  const grid = loadGrid(obj.grid, config.size);
   const living = array(obj.agents, config.populationLimit, 'agents');
   const archive = array(obj.archive, MAX_PERSON_ID, 'archive');
+  const count = living.length + archive.length;
+  const n = config.size ** 2;
+  const created = new Map<number, number>();
+  const judgments = new Map<number, number>();
+  let edits = 0, revivals = 0, previous = -1;
+  const divine: DivineAct[] = array(obj.divine, prior ? DIVINE_LIMIT : MAX_SAVE_BYTES, 'divine acts').map(value => {
+    const act = object(value, 'divine act');
+    const tickAt = integer(act.tick, 0, tick, 'sign tick');
+    const tile = integer(act.tile, 0, n - 1, 'sign tile');
+    if (tickAt < previous) throw new Error('Invalid divine act');
+    previous = tickAt;
+    if (!prior && act.power === 'god') {
+      const command = readCommand(act.command, config.size, count);
+      if (command.type === 'paint') edits++;
+      if (command.type === 'smite') judgments.set(command.id,tickAt);
+      if (command.type === 'person' && command.action === 'revive') revivals++;
+      if (command.type === 'order') {
+        if (tickAt >= tick) throw new Error('Incomplete order');
+        previous++;
+      }
+      if (command.type === 'create') {
+        if (command.id <= FOUNDERS || created.has(command.id)) throw new Error('Invalid created person');
+        created.set(command.id, tickAt);
+      }
+      return { tick: tickAt, tile, power: 'god', command };
+    }
+    return { tick: tickAt, power: tag(act.power, DIVINE_POWERS, 'power'), tile };
+  });
+  const maxEvents = 1 + 16 * MAX_LIVING * tick + 2 * divine.length;
+  const nextEvent = integer(obj.nextEvent, 1, maxEvents, 'event sequence');
+  const founderRandomState = integer(obj.founderRandomState, 1, 0xffffffff, 'random state');
+  const grid = loadGrid(obj.grid, config.size, edits > 0);
+  if (!edits && divine.some(act => !grid.terrain[act.tile])) throw new Error('Invalid divine act');
   // Merge by stable ID before validating links. Never allocate by an untrusted ID.
   const records = [...living, ...archive];
   for (const [i, record] of records.entries()) {
     if ((object(record, 'agent').death === null) !== (i < living.length)) throw new Error('Invalid archive membership');
   }
   records.sort((a, b) => Number(object(a, 'agent').id) - Number(object(b, 'agent').id));
-  const agents = records.map((agent, i) => loadAgent(agent, i, grid, tick, records.length, legacy ? config.seed : undefined));
+  const agents = records.map((agent, i) => loadAgent(agent, i, grid, tick, records.length, edits > 0, created.get(i + 1), legacy ? config.seed : undefined));
   if (agents.length < FOUNDERS) throw new Error('Missing founders');
   const built = new Map<number, Shelter>();
   const shelters = array(obj.shelters, grid.terrain.length, 'shelters').map(value => {
@@ -249,6 +283,7 @@ export async function decodeSave(text: string): Promise<State> {
     return result;
   });
   for (const a of agents) {
+    if (a.death?.cause === 'judgment' && judgments.get(a.id) !== a.death.tick) throw new Error('Missing judgment');
     if (a.home !== null && built.get(a.home)?.completed == null) throw new Error('Missing home shelter');
     if ((a.partners.length === 0) !== (a.pairedAt === null)) throw new Error('Missing partnership date');
     for (const id of a.partners) {
@@ -260,7 +295,7 @@ export async function decodeSave(text: string): Promise<State> {
     if (a.grudge !== null && (a.grudge === a.id || a.grudge > agents.length)) throw new Error('Invalid grudge');
     if (a.parents) {
       const parents = a.parents.map(id => agents[id - 1]);
-      if (parents.some(p => p.born >= a.born || (p.death && p.death.tick <= a.born)) || a.generation !== Math.max(...parents.map(p => p.generation)) + 1) {
+      if (parents.some(p => p.born >= a.born || (p.death && (p.death.tick < a.born || (p.death.tick === a.born && p.death.cause !== 'judgment')))) || a.generation !== Math.max(...parents.map(p => p.generation)) + 1) {
         throw new Error('Invalid ancestry');
       }
     }
@@ -271,10 +306,10 @@ export async function decodeSave(text: string): Promise<State> {
     granted: counts(rawLedger.granted, 'granted'), hunted: counts(rawLedger.hunted, 'hunted'),
     consumed: counts(rawLedger.consumed, 'consumed'), lost: counts(rawLedger.lost, 'lost'),
     woodRegrown: integer(rawLedger.woodRegrown, 0, 6 * grid.terrain.length + tick * MAX_LIVING, 'regrown wood'),
-    woodLost: integer(rawLedger.woodLost, 0, agents.length, 'lost wood'),
+    woodLost: integer(rawLedger.woodLost, 0, agents.length + revivals, 'lost wood'),
     game: { initial: integer(rawGame.initial, 0, 4 * grid.terrain.length, 'initial game'),
-      regrown: integer(rawGame.regrown, 0, grid.terrain.length * (1 + Math.floor(tick / 168)), 'regrown game'),
-      lost: integer(rawGame.lost, 0, 4 * grid.terrain.length, 'lost game') },
+      regrown: integer(rawGame.regrown, 0, grid.terrain.length * (1 + 4 * edits + Math.floor(tick / 168)), 'regrown game'),
+      lost: integer(rawGame.lost, 0, 4 * grid.terrain.length * (1 + edits), 'lost game') },
     gameHunted: integer(rawLedger.gameHunted, 0, 2 * tick * MAX_LIVING, 'hunted game') };
   // A stall is a real place holding real goods. One tile may have at most one food and one water stall.
   const stalls = new Set<string>();
@@ -340,15 +375,6 @@ export async function decodeSave(text: string): Promise<State> {
     return { id: i + 1, name, kind, founder, founded, tenet };
   });
   for (const a of agents) if (a.religion !== null && a.religion > religions.length) throw new Error('Unknown religion');
-  let previous = -1;
-  const divine: DivineAct[] = array(obj.divine, DIVINE_LIMIT, 'divine acts').map(value => {
-    const act = object(value, 'divine act');
-    const tickAt = integer(act.tick, 0, tick, 'sign tick');
-    const tile = integer(act.tile, 0, grid.terrain.length - 1, 'sign tile');
-    if (tickAt < previous || !grid.terrain[tile]) throw new Error('Invalid divine act');
-    previous = tickAt;
-    return { tick: tickAt, power: tag(act.power, DIVINE_POWERS, 'power'), tile };
-  });
   previous = -1;
   const signs: Sign[] = array(obj.signs, SIGN_LIMIT, 'signs').map(value => {
     const mark = object(value, 'sign');
@@ -362,7 +388,7 @@ export async function decodeSave(text: string): Promise<State> {
   const chronicle: WorldEvent[] = array(obj.chronicle, CHRONICLE_LIMIT, 'chronicle').map(value => {
     const event = object(value, 'event');
     const tickAt = integer(event.tick, 0, tick, 'event tick');
-    const seq = integer(event.seq, 1, 1 + 16 * MAX_LIVING * tick, 'event sequence');
+    const seq = integer(event.seq, 1, maxEvents, 'event sequence');
     const agent = event.agent === undefined ? undefined : integer(event.agent, 1, agents.length, 'event agent');
     const tile = event.tile === undefined ? undefined : integer(event.tile, 0, grid.terrain.length - 1, 'event tile');
     if (seq <= previous) throw new Error('Invalid chronicle order');
@@ -374,6 +400,19 @@ export async function decodeSave(text: string): Promise<State> {
     + shelters.reduce((sum, s) => sum + s.wood, 0) + ledger.woodLost;
   if (woodStock !== grid.terrain.reduce((sum, terrain) => sum + woodCapacity(terrain), 0) + ledger.woodRegrown) throw new Error('Imbalanced wood ledger');
   const state: State = { config, tick, nextEvent, founderRandomState, grid, agents, ledger, shelters, businesses, tech, religions, governments, tallies, divine, signs, chronicle };
+  if (!prior && obj.god !== undefined) {
+    const g = object(obj.god, 'God mode');
+    const alive = (raw: unknown) => {
+      const id = integer(raw, 1, count, 'living person');
+      if (agents[id - 1].death) throw new Error('Person is deceased');
+      return id;
+    };
+    const immortal = array(g.immortal, living.length, 'immortals').map(alive);
+    if (new Set(immortal).size !== immortal.length || typeof g.protection !== 'boolean' || typeof g.needs !== 'boolean') {
+      throw new Error('Invalid God mode settings');
+    }
+    state.god = { controlled: g.controlled === null ? null : alive(g.controlled), immortal, protection: g.protection, needs: g.needs };
+  }
   if (legacy) {
     // Recreate the validated v10 payload for checksum verification before enabling the new rules.
     const payload = canonicalPayload(state);
@@ -381,6 +420,6 @@ export async function decodeSave(text: string): Promise<State> {
     const previous = ({ social, ...rest }: Agent) => rest;
     const old = { ...payload, config: oldConfig, agents: payload.agents.map(previous), archive: payload.archive.map(previous) };
     if (await digestOf([expected, old]) !== envelope.digest) throw new Error('Checkpoint digest mismatch');
-  } else if (await stateDigest(state) !== envelope.digest) throw new Error('Checkpoint digest mismatch');
+  } else if (await digestOf([expected, canonicalPayload(state)]) !== envelope.digest) throw new Error('Checkpoint digest mismatch');
   return state;
 }

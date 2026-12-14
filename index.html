@@ -35,6 +35,7 @@
 <main>
   <section class="ocean" aria-label="Island map" id="map-title">
     <canvas id="map" role="img" aria-label="Living island. Drag when zoomed in, or select someone from the People tab."></canvas>
+    <canvas id="brush-preview" aria-hidden="true"></canvas>
     <div id="sky" aria-hidden="true"></div>
     <div class="map-tools glass" role="group" aria-label="Map layers">
       <button data-layer="people" aria-pressed="true" data-icon="Users" title="People layer">People</button>
@@ -66,13 +67,86 @@
       <button id="zoom-in" data-icon="Plus" title="Zoom in (+)" aria-label="Zoom in (+)" ></button><button id="zoom-out" data-icon="Minus" title="Zoom out (−)" aria-label="Zoom out (−)" ></button><button id="overview" data-icon="Crosshair" title="Fit island (0)" aria-label="Fit island (0)" ></button>
     </div>
     <div id="hover-info" hidden></div>
-    <div class="feedback"><p id="status" role="status">Charting the island…</p><p hidden id="divine-status" role="status"></p></div>
-    <section class="powers glass" aria-label="Divine powers">
-      <button class="ribbon" data-open="help">Divine powers</button>
+    <section class="authority" aria-label="God mode tools">
+      <div class="feedback"><p id="status" role="status">Charting the island…</p><p hidden id="divine-status" role="status"></p></div>
+      <div class="powers glass">
+        <div class="tool-nav">
+          <label class="mode" data-icon="Crown">
+            <select id="mode" aria-label="Play mode">
+              <option value="god">God mode ∞</option><option value="divine">Divine</option><option value="observe">Observe</option>
+            </select>
+          </label>
+          <button data-tool="powers" aria-pressed="true">Powers</button>
+          <button data-tool="terrain" aria-pressed="false">Terrain</button>
+          <button data-tool="control" aria-pressed="false">Control</button>
+          <button data-tool="world" aria-pressed="false">World</button>
+          <button id="undo" data-icon="Undo2" title="Undo the last intervention this hour" aria-label="Undo intervention" disabled></button>
+        </div>
+        <div id="tools-powers" class="power-row">
       <button data-power="rain" aria-pressed="false" title="Refill fresh water sources"><span><svg viewBox="0 0 50 52" aria-hidden="true"><path fill="#a9eaff" d="M12 29C4 28 4 16 14 16 18 4 35 5 37 16 48 16 47 30 38 30Z"/><path fill="#55a9ef" d="M10 26Q19 18 24 23Q31 15 43 24L40 29H12Z"/><path stroke="#bbf4ff" stroke-width="3" stroke-linecap="round" d="M17 34l-3 6m13-6-5 10m15-10-3 6"/></svg></span>Rain</button>
       <button data-power="bounty" aria-pressed="false" title="Enrich food sources"><span><svg viewBox="0 0 50 52" aria-hidden="true"><g fill="#ffe483"><path d="M26 16Q18 11 26 3Q33 10 26 16"/><path transform="translate(0 0)" d="M24 23Q13 23 13 12Q24 14 24 23M28 23Q39 23 39 12Q28 14 28 23"/><path transform="translate(0 8)" d="M24 23Q13 23 13 12Q24 14 24 23M28 23Q39 23 39 12Q28 14 28 23"/><path transform="translate(0 16)" d="M24 23Q13 23 13 12Q24 14 24 23M28 23Q39 23 39 12Q28 14 28 23"/><path d="M25 15h2v31h-2zM22 42Q11 43 6 26Q18 32 22 42M30 42Q42 43 46 26Q34 32 30 42"/></g></svg></span>Bounty</button>
       <button data-power="blight" aria-pressed="false" title="Remove food from the land"><span><svg viewBox="0 0 50 52" aria-hidden="true"><path fill="#ff9c79" fill-rule="evenodd" d="M24 7C8 7 4 23 11 31L16 33V39L20 42V36H23V43H27V36H30V42L35 39V32C48 27 43 7 24 7M14 20Q11 31 22 26L22 24ZM36 20Q39 31 28 26L28 24ZM25 27L21 33H28Z"/></svg></span>Blight</button>
       <button data-power="omen" aria-pressed="false" title="Leave a sign for the people"><span><svg viewBox="0 0 50 52" aria-hidden="true"><g fill="none" stroke="#efccff" stroke-width="2.5"><path d="M4 26Q25 1 46 26Q25 51 4 26ZM25 4V9M11 10L15 15M39 10L35 15M25 48V43M11 42L15 37M39 42L35 37"/><circle cx="25" cy="26" r="8"/></g><path fill="white" d="M25 19L27 24L32 26L27 28L25 33L23 28L18 26L23 24Z"/></svg></span>Omen</button>
+          <button id="create" class="extra" aria-pressed="false" title="Create a new adult on land"><span data-icon="UserPlus"></span>Create</button>
+          <button id="restore" class="extra" title="Heal everyone"><span data-icon="HeartPulse"></span>Heal all</button>
+          <span id="cooldown" hidden></span>
+        </div>
+        <div id="tools-terrain" hidden>
+          <div class="biomes">
+            <button data-brush="plains" data-icon="Sprout">Plains</button>
+            <button data-brush="forest" data-icon="Trees">Forest</button>
+            <button data-brush="highland" data-icon="Mountain">Peaks</button>
+            <button data-brush="coast" data-icon="Waves">Coast</button>
+            <button data-brush="ocean" data-icon="Fish">Ocean</button>
+            <button data-brush="spring" data-icon="Droplet">Spring</button>
+            <button data-brush="orchard" data-icon="Wheat">Food</button>
+            <button data-brush="herd" data-icon="Bird">Herd</button>
+          </div>
+          <div class="brush-options">
+            <label for="radius">Size <output id="diameter">7</output></label>
+            <input id="radius" type="range" min="0" max="12" value="3" aria-label="Brush radius in tiles">
+            <button id="pan-tool" data-icon="Hand" aria-pressed="false">Pan</button>
+          </div>
+        </div>
+        <div id="tools-control" hidden>
+          <div class="subject">
+            <select id="subject" aria-label="Choose someone to control"><option value="">Choose a person</option></select>
+            <span id="vitals-mini"></span>
+            <button id="possess" class="accent">Possess</button>
+            <button id="revive" class="accent" hidden>Revive</button>
+          </div>
+          <div id="gifts">
+            <button id="teleport" data-icon="Sparkles">Teleport</button>
+            <button data-gift="heal" data-icon="HeartPulse">Heal</button>
+            <button data-gift="supply" data-icon="Wheat">Supply</button>
+            <button data-gift="immortal" data-icon="Shield">Immortal</button>
+            <button id="edit-person" data-icon="Pencil">Edit</button>
+            <button id="smite" data-icon="Skull" title="End this life. Undo or revive to restore it.">Smite</button>
+          </div>
+          <div id="orders" hidden>
+            <div class="dpad" aria-label="Walk one tile">
+              <button data-order="north" aria-label="Move north">↑</button><button data-order="west" aria-label="Move west">←</button>
+              <button data-order="wait" aria-label="Wait an hour">·</button><button data-order="east" aria-label="Move east">→</button>
+              <button data-order="south" aria-label="Move south">↓</button>
+            </div>
+            <div class="actions">
+              <button data-order="eat">Eat</button><button data-order="drink">Drink</button>
+              <button data-order="forage">Forage</button><button data-order="fetch">Fetch water</button>
+              <button data-order="chop">Get wood</button><button data-order="build">Build</button>
+              <button data-order="rest">Rest</button><button id="walk">Walk to</button>
+              <small>WASD / arrows · 1 hour per action</small>
+            </div>
+          </div>
+        </div>
+        <div id="tools-world" hidden>
+          <button data-law="heal" data-icon="HeartPulse">Heal all</button>
+          <button data-law="supply" data-icon="Wheat">Supply all</button>
+          <button data-law="knowledge" data-icon="BookOpen">All tech</button>
+          <button data-law="protection" data-icon="Shield" title="Prevent all deaths">Immortality</button>
+          <button data-law="needs" data-icon="Hourglass" title="Suspend hunger, thirst and fatigue">No needs</button>
+        </div>
+        <div id="observe-note" hidden>Observing · Choose God mode to intervene</div>
+      </div>
     </section>
     <span id="map-caption"></span>
   </section>
@@ -110,6 +184,7 @@
           <button type="button" id="see-bonds" class="quiet">Show on Bonds map</button>
           <div id="cohorts" aria-label="Living and total by generation"></div>
           <div id="person-card" hidden>
+            <button id="control-person" data-icon="Crown" class="accent">Control person</button>
             <p id="person-action" class="person-action"></p>
             <p id="person-bio" class="muted"></p>
             <div id="person-social"></div>
@@ -176,9 +251,21 @@
             <input id="rewind" type="range" min="0" max="0" value="0" step="1" disabled>
             <div class="time-controls"><button type="button" id="back-now" class="quiet" disabled>Return to now</button></div>
           </div><p class="muted">Revisit recorded moments without changing the present. The first snapshot is taken after 50–200 hours, depending on island size.</p></div></dialog>
+<dialog id="identity" aria-labelledby="identity-title">
+  <header><h2 id="identity-title">Shape a life</h2><button data-icon="X" data-close aria-label="Close"></button></header>
+  <form id="edit-form" class="dialog-body">
+    <div class="fields"><label>Name<input id="new-name" maxlength="40" required></label><label>Faith<select id="new-faith"></select></label></div>
+    <h3>Personality</h3><div id="trait-list"></div>
+    <button class="accent" type="submit" data-icon="Sparkles">Apply changes</button>
+  </form>
+</dialog>
 <dialog id="help" aria-labelledby="help-title"><header><h2 id="help-title">Field guide</h2><button data-icon="X" data-close aria-label="Close"></button></header><div class="dialog-body"><h3>Explore</h3><p>Press Space to play or pause. Click land to zoom in, scroll to zoom, and drag to pan. Tap the overview map to move while zoomed in. Press 0 to fit the island. Use the layer controls to change what the map shows.</p>
-  <p id="map-legend"></p><h3>Divine powers</h3>
-  <p>Choose a power and tap land to place it. Press Escape to cancel. Each use starts a seven-day cooldown.</p>
+  <p id="map-legend"></p><h3>God mode</h3>
+  <p><b>Powers</b> · Tap land as often as you like. Create places a new adult up to the population limit. Escape cancels a tool. Undo reverses up to eight interventions before time advances.</p>
+  <p><b>Terrain</b> · Click or drag to paint. Size is the brush diameter in tiles. Select Pan to move the camera. The map edge stays ocean. People, graves, shelters and omens stay on dry land.</p>
+  <p><b>Control</b> · Select a person and press Possess. Walk with WASD, arrow keys or the direction pad, or choose Walk to and tap land. Escape or Stop ends the walk. Each order advances one hour for everyone. Your person waits during Play until you release them. They still need food, water and rest. Use Teleport to cross water. Smite ends a mortal life. Choose a name marked † to revive them.</p>
+  <p><b>World</b> · Give everyone supplies and technology, make them immortal or freeze their needs. These effects persist when you switch modes.</p>
+  <p><b>Divine</b> allows one sign per week. <b>Observe</b> lets the simulation run on its own.</p>
   <p><b>Rain</b> · Refill fresh water sources</p><p><b>Bounty</b> · Enrich food sources</p><p><b>Blight</b> · Remove food from the land</p><p><b>Omen</b> · Leave a sign for the people</p>
   <details class="intro" aria-label="How this works">
       <summary>How to explore the island</summary>

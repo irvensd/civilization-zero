@@ -1,3 +1,4 @@
+import { neighbors } from '../../packages/sim-core/spatial.ts';
 import { bondColor } from './relationships.ts';
 import { landscape } from './terrain.ts';
 import { dwelling } from './landscape.ts';
@@ -8,6 +9,26 @@ export type Zoom = 'whole' | 'near' | 'close' | 'closer' | 'detail';
 export const zooms: Zoom[] = ['whole','near','close','closer','detail'];
 export const generationColors = ['#ffc65b', '#7efeff', '#fca3fc', '#e4fc7e', '#ff907e'];
 const faithColors = ['#f4a3a3', '#a3c9f4', '#b7e6a1', '#e7c3f4', '#f4d9a3', '#9fe6d6', '#f49fc4', '#c9c9f4', '#e6b08a', '#a1d4f4'];
+
+/** Shortest walk over the actual edited terrain. Orders still resolve one hour at a time. */
+export function walkingRoute(land: Uint8Array, size: number, from: number, to: number) {
+  if (!land[from] || !land[to]) return null;
+  const previous = new Int32Array(land.length).fill(-1);
+  previous[from] = from;
+  const queue = [from];
+  for (let i = 0; i < queue.length && previous[to] === -1; i++) {
+    const cell = queue[i];
+    for (const next of neighbors(cell, size)) {
+      if (!land[next] || previous[next] !== -1) continue;
+      previous[next] = cell;
+      queue.push(next);
+    }
+  }
+  if (previous[to] === -1) return null;
+  const path = [];
+  for (let t = to; t !== from; t = previous[t]) path.push(t);
+  return path.reverse();
+}
 
 export class Atlas {
   readonly #land = document.createElement('canvas');
@@ -22,6 +43,27 @@ export class Atlas {
   #center: [number,number] | null = null;
   #bounds = [0,0,0,0];
 
+  route: number[] = [];
+  walk(from: number, to: number) {
+    return this.#terrain && walkingRoute(this.#terrain, this.#size, from, to);
+  }
+  editing = false;
+  dockHeight = 0;
+  preview(canvas: HTMLCanvasElement, tiles: Set<number>, tint: string) {
+    const ctx = canvas.getContext('2d')!;
+    if (canvas.width !== this.canvas.width || canvas.height !== this.canvas.height) {
+      canvas.width = this.canvas.width;
+      canvas.height = this.canvas.height;
+    } else ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const unit = canvas.width / this.#visible;
+    ctx.fillStyle = tint;
+    ctx.globalAlpha = .58;
+    for (const tile of tiles) {
+      const x = (tile % this.#size - this.#left) * unit, y = (Math.floor(tile / this.#size) - this.#top) * unit;
+      ctx.fillRect(x, y, unit + .4, unit + .4);
+    }
+    ctx.globalAlpha = 1;
+  }
   reset() { this.#center = null; }
   point(x:number, y:number): [number,number] {
     const box = this.canvas.getBoundingClientRect(), unit = box.width / this.#visible;
@@ -62,7 +104,7 @@ export class Atlas {
     const size = world.size;
     if (world.terrain && world.terrain !== this.#terrain) {
       this.#terrain = world.terrain;
-      this.reset();
+      if (world.fresh) this.reset();
       let left=size, top=size, right=0, bottom=0;
       for (const [i,land] of world.terrain.entries()) {
         if (!land) continue;
@@ -86,10 +128,10 @@ export class Atlas {
     if (this.canvas.width !== width || this.canvas.height !== height) {
       this.canvas.width = width; this.canvas.height = height;
     }
-    const [left,top,right,bottom] = this.#bounds;
+    const [left,top,right,bottom] = this.editing ? [0,0,size,size] : this.#bounds;
     const mobile = innerWidth < 700;
     const inset = mobile ? 0 : 56*ratio;
-    const bottomPad = (innerWidth < 700 ? 125 : innerHeight <= 625 ? 78 : innerHeight <= 800 ? 122 : 145)*ratio;
+    const bottomPad = Math.max(this.dockHeight + 33, mobile ? 125 : innerHeight <= 625 ? 78 : innerHeight <= 800 ? 122 : 145)*ratio;
     const topPad = (innerWidth < 700 ? 125 : innerHeight <= 625 ? 14 : 35)*ratio;
     const fit = Math.min((width-inset-34*ratio)/(right-left), Math.max(height*.38,height-bottomPad-topPad)/(bottom-top));
     const unit = fit * (1<<zooms.indexOf(zoom));
@@ -97,7 +139,7 @@ export class Atlas {
     const [cx,cy] = anchor !== null ? [anchor%size+.5, Math.floor(anchor/size)+.5] :
       this.#center ?? [(left+right)/2,(top+bottom)/2];
     this.#left = cx - (width + (zoom==='whole'?inset:0))/2/unit;
-    this.#top = cy - (height + (zoom==='whole'?topPad-bottomPad:0))/2/unit;
+    this.#top = cy - (height + (zoom==='whole' ? topPad-bottomPad : anchor === null ? 0 : Math.min(0, topPad-bottomPad)))/2/unit;
     this.#size = size;
     this.#visible = width/unit;
     const x0 = Math.max(0,Math.floor(this.#left)), y0 = Math.max(0,Math.floor(this.#top));
@@ -108,6 +150,12 @@ export class Atlas {
     ctx.imageSmoothingQuality = 'medium';
     ctx.drawImage(this.#land, -this.#left*unit, -this.#top*unit, size*unit, size*unit);
     const at = (tile: number) => [(tile % size - this.#left + .5) * unit, (Math.floor(tile / size) - this.#top + .5) * unit] as const;
+    if (this.editing) {
+      ctx.save();
+      ctx.strokeStyle = '#a9e3f88c'; ctx.lineWidth = 1.4; ctx.setLineDash([6,7]);
+      ctx.strokeRect((1-this.#left)*unit,(1-this.#top)*unit,(size-2)*unit,(size-2)*unit);
+      ctx.restore();
+    }
     const field = layer === 'food' ? world.food : world.water;
     if (layer === 'food' || layer === 'water' || (layer === 'people' && unit >= 14)) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
       const tile = y * size + x, cap = field.capacity[tile];
@@ -227,6 +275,25 @@ export class Atlas {
       ctx.lineWidth = 3; ctx.strokeStyle = '#0b1618cc'; ctx.strokeText(government.name, left, y - .5);
       ctx.fillStyle = '#f4e7c9'; ctx.fillText(government.name, left, y - .5);
     }
+    const controlled = world.god?.controlled;
+    if (controlled) {
+      const [x,y] = at(world.people[controlled-1].tile);
+      ctx.save();
+      if (this.route.length) {
+        ctx.strokeStyle = '#ffdc75'; ctx.lineWidth = 2.5; ctx.setLineDash([5,4]);
+        ctx.beginPath(); ctx.moveTo(x,y);
+        for (const step of this.route) ctx.lineTo(...at(step));
+        ctx.stroke(); ctx.setLineDash([]);
+        circle(...at(this.route[this.route.length-1]), 5, '#ffe196');
+      }
+      ctx.strokeStyle = '#fff1ae';
+      ctx.fillStyle = '#f6c161';
+      ctx.shadowColor = '#261600'; ctx.shadowBlur = 5;
+      ctx.beginPath();
+      ctx.moveTo(x-10,y-27); ctx.lineTo(x-5,y-22); ctx.lineTo(x,y-30);
+      ctx.lineTo(x+5,y-22); ctx.lineTo(x+10,y-27); ctx.lineTo(x+7,y-16); ctx.lineTo(x-7,y-16);
+      ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+    }
     if (focus !== null) {
       const [x, y] = at(focus);
       ctx.strokeStyle = subject ? '#fff5c9' : '#ffffff'; ctx.lineWidth = 2.5;
@@ -244,14 +311,14 @@ export class Atlas {
       'Food ' + world.food.stock[tile], 'Water ' + world.water.stock[tile]].filter(Boolean).join(' · ');
   }
 
-  findTile(event: MouseEvent): number | null {
+  findTile(event: MouseEvent, includeOcean = false): number | null {
     const bounds = this.canvas.getBoundingClientRect(), scale = bounds.width / this.#visible;
     if (!scale) return null;
     const x = Math.floor((event.clientX - bounds.left) / scale + this.#left);
     const y = Math.floor((event.clientY - bounds.top) / scale + this.#top);
     if (x < 0 || y < 0 || x >= this.#size || y >= this.#size) return null;
     const tile = y * this.#size + x;
-    return this.#terrain && !this.#terrain[tile] ? null : tile;
+    return !includeOcean && this.#terrain && !this.#terrain[tile] ? null : tile;
   }
 
   findPerson(event: MouseEvent, world: Snapshot): number | null {

@@ -5,7 +5,8 @@ import { profile, strongest } from './relationships.ts';
 import { sky } from './landscape.ts';
 import { ageAt, HOURS_PER_DAY, HOURS_PER_YEAR } from '../../packages/sim-core/model.ts';
 import type { WorldEvent } from '../../packages/sim-core/model.ts';
-import type { Divine } from '../../packages/sim-core/model.ts';
+import { godTools } from './god.ts';
+import './authority.css';
 import { Atlas, zooms, generationColors } from './atlas.ts';
 import type { Layer, Zoom } from './atlas.ts';
 import type { PersonView, Reply, Request, Snapshot } from './protocol.ts';
@@ -33,8 +34,6 @@ const deathList = get('death-list');
 const faithList = get('faith-list');
 const population = get<HTMLInputElement>('population');
 const size = get<HTMLSelectElement>('size');
-const powerButtons = [...document.querySelectorAll<HTMLButtonElement>('button[data-power]')];
-const divineStatus = get('divine-status');
 const storyDay = get<HTMLInputElement>('story-day');
 const storyDayLabel = get('story-day-label');
 const storyPlace = get('story-place');
@@ -73,20 +72,25 @@ let zoom: Zoom = 'whole';
 let news: 'latest' | 'milestones' = 'latest';
 let following: number | null = null;
 let place: number | null = null;
-let armed: Divine | null = null;
 let busy = false, playing = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let listKey = '', familyKey = '', optionsCount = 0;
 let lastSign = 0, pendingSign: string | null = null;
 let pendingSave: 'keep' | 'download' | null = null;
 
+let queued: Request | null = null;
+const tools = godTools({
+  atlas, redraw, world: () => world, selected: () => following, follow, layer:setLayer,
+  focus: () => { if (zoom !== 'detail') setZoom('closer'); },
+  pause: () => { if (playing) stop(); hideMobile(); },
+  report, send: command => { if (busy) queued = command; else request(command); },
+});
 function controls() {
   const locked = busy || playing;
   const viewingPast = world !== null && world.viewing !== null;
   reset.disabled = seed.disabled = size.disabled = population.disabled = locked;
   for (const button of [...buttons, verify]) button.disabled = locked || !world || viewingPast;
-  // Signs stay clickable while the world plays; choosing one pauses it.
-  for (const button of powerButtons) button.disabled = (busy && !playing) || !world || viewingPast || world.summary.nextSign > world.summary.tick;
+  tools.controls((busy && !playing) || !world || viewingPast);
   play.disabled = viewingPast || !world?.summary.living || (busy && !playing);
   const action = playing ? 'Pause' : 'Play';
   if (play.dataset.mode !== action) {
@@ -149,7 +153,7 @@ function redraw() {
   get<HTMLButtonElement>('zoom-in').disabled = zoom === 'detail';
   get<HTMLButtonElement>('zoom-out').disabled = zoom === 'whole';
   get('inspect').hidden = following === null && place === null;
-  get('marker').textContent = following !== null ? 'Person ' + following : 'Land';
+  get('marker').textContent = following !== null ? world.people[following-1]?.name ?? 'Person ' + following : 'Land';
   const tile = (following === null ? undefined : world.people[following - 1]?.tile) ?? place;
   get('tile-info').textContent = tile === null ? 'Tap land to explore' : atlas.describe(tile, world);
   get('map-legend').textContent = legends[layer];
@@ -174,6 +178,7 @@ function follow(id: number | null) {
   place = null;
   picker.value = id === null ? '' : String(id);
   familyKey = '';
+  tools.selection();
   redraw();
   renderPerson();
   renderStory();
@@ -266,7 +271,7 @@ function renderPerson() {
   }
 }
 function cause(value: string): string {
-  return value === 'multiple' ? 'hunger and thirst' : value === 'old-age' ? 'old age' : value === 'violence' ? 'their wounds' : value === 'illness' ? 'illness' : value;
+  return value === 'multiple' ? 'hunger and thirst' : value === 'old-age' ? 'old age' : value === 'judgment' ? 'divine judgment' : value === 'violence' ? 'their wounds' : value === 'illness' ? 'illness' : value;
 }
 function headline(event: WorldEvent) {
   switch (event.kind) {
@@ -289,6 +294,7 @@ function headline(event: WorldEvent) {
     case 'tech-discovered': return `Person ${event.agent} worked out ${event.tech}.`;
     case 'religion-founded': return `Person ${event.agent} made up a new faith: ${event.name}.`;
     case 'converted': return `Person ${event.agent} joined ${event.name}.`;
+    case 'miracle': return event.message;
     case 'sign': return event.power === 'omen' ? 'A sign appeared in the sky. Nobody is told what it means.'
       : event.power === 'rain' ? `Rain fell across the region (${event.water > 0 ? '+' : ''}${event.water} water).`
       : event.power === 'bounty' ? `The land yielded more food (${event.food > 0 ? '+' : ''}${event.food} food).`
@@ -354,17 +360,6 @@ function renderPeople() {
       ` · ${count} ${count === 1 ? 'follower' : 'followers'} · ${faithLabel(religion)}`] as [number, string, string]);
   roster(faithList, faiths, 'No faiths yet.');
 }
-function renderDivine() {
-  for (const button of powerButtons) button.setAttribute('aria-pressed', String(button.dataset.power === armed));
-  divineStatus.hidden = !armed;
-  if (!world) { divineStatus.textContent = 'Choose a sign, then tap the map.'; return; }
-  const wait = world.summary.nextSign - world.summary.tick;
-  const ribbon = document.querySelector<HTMLButtonElement>('.ribbon')!;
-  ribbon.textContent = wait > 0 ? 'Ready in ' + Math.ceil(wait / HOURS_PER_DAY) + 'd' : 'Divine powers';
-  divineStatus.textContent = armed !== null ? `Tap the map to place ${armed === 'omen' ? 'a sign' : armed}.`
-    : wait > 0 ? `The island is quiet for ${Math.ceil(wait / HOURS_PER_DAY)} more ${Math.ceil(wait / HOURS_PER_DAY) === 1 ? 'day' : 'days'}.`
-    : 'Choose a sign, then tap the map.';
-}
 function planLabel(kind: string): string {
   return kind === 'store-food' ? 'Store food' : kind === 'store-water' ? 'Store water' : kind === 'build' ? 'Build a shelter'
     : kind === 'family' ? 'Find a partner' : kind === 'trade' ? 'Trade at the stall' : 'Wander';
@@ -425,7 +420,7 @@ function renderTrends() {
     : 'The lines begin when the island starts to play.';
 }
 function update(snapshot: Snapshot) {
-  if (snapshot.terrain) {
+  if (snapshot.fresh) {
     following = place = null;
     zoom = 'whole';
     layer = 'people';
@@ -437,7 +432,6 @@ function update(snapshot: Snapshot) {
     get('world-id').textContent = 'ISLAND  /  ' + String(snapshot.seed).padStart(3,'0');
     const names = ['Windhaven','Valoria','Eldermere','Silverfen','Aurelia','Greenfall','Solstice','Ashen Bay','Evermist','Ithara'];
     get('island-name').textContent = get('short-title').textContent = names[snapshot.seed % names.length];
-    armed = null;
     trails.clear();
     trends.reset();
     lastSign = 0;
@@ -449,12 +443,12 @@ function update(snapshot: Snapshot) {
     familyKey = '';
   }
   if (world?.viewing !== snapshot.viewing) { trails.clear(); listKey=''; }
-  if (snapshot.viewing !== null) armed=null;
+
   if (following !== null && !snapshot.people[following - 1]) following = null;
   world = snapshot;
   renderSky(snapshot);
   const { summary } = world;
-  if (snapshot.terrain || snapshot.viewing === null) { trends.sample(snapshot); trends.draw(); }
+  if (snapshot.viewing === null) { trends.sample(snapshot); trends.draw(); }
   for (const person of snapshot.people) {
     if (person.death) { trails.delete(person.id); continue; }
     const path = trails.get(person.id) ?? [];
@@ -480,7 +474,7 @@ function update(snapshot: Snapshot) {
   get('season').textContent = summary.season.charAt(0).toUpperCase() + summary.season.slice(1);
   journal(snapshot);
   get('vitals').textContent = summary.living + ' / ' + summary.populationLimit + ' alive · ' + summary.births + ' births · ' + summary.deaths + ' deaths';
-  if (snapshot.terrain) { population.value = String(summary.populationLimit); size.value = String(snapshot.size); seed.value = String(snapshot.seed); }
+  if (snapshot.fresh) { population.value = String(summary.populationLimit); size.value = String(snapshot.size); seed.value = String(snapshot.seed); }
   get('date').textContent = `${summary.season.charAt(0).toUpperCase() + summary.season.slice(1)}, year ${summary.year}, day ${summary.day}, ${String(summary.hour).padStart(2, '0')}:00`;
   get('limit').hidden = !summary.atCapacity;
   if (snapshot.terrain || optionsCount !== world.people.length || get('cohorts').dataset.deaths !== String(summary.deaths)) {
@@ -506,14 +500,20 @@ function update(snapshot: Snapshot) {
   if (optionsCount > world.people.length) { picker.length = 1; optionsCount = 0; }
   get('digest').textContent = world.digest;
   for (let i = optionsCount; i < world.people.length; i++) picker.add(new Option(world.people[i].name, String(world.people[i].id)));
+  for (const a of world.people) {
+    const name = (a.death ? '† ' : '') + a.name;
+    if (picker.options[a.id].text !== name) picker.options[a.id].text = name;
+  }
   optionsCount = world.people.length;
   picker.value = following === null ? '' : String(following);
-  redraw(); renderPerson(); renderPeople(); renderDivine(); renderStory(); renderTrends(); renderNews(Boolean(snapshot.terrain));
+  tools.update(snapshot);
+  redraw(); renderPerson(); renderPeople(); renderStory(); renderTrends(); renderNews(Boolean(snapshot.terrain));
 }
 
 worker.onmessage = ({ data }: MessageEvent<Reply>) => {
   busy = false;
   if (data.type === 'error') {
+    queued = null; tools.failed();
     closeDialogs();
     if (data.restart) world = null;
     stop(); report(data.message, true); refreshSaved(); return;
@@ -533,7 +533,9 @@ worker.onmessage = ({ data }: MessageEvent<Reply>) => {
     return;
   }
   update(data);
-  if (!data.summary.living) { stop('Everyone has died. Try another map number.'); return; }
+  if (queued) { const command = queued; queued = null; request(command); return; }
+  if (data.feedback) { report(data.feedback); pendingSign=null; lastSign=data.latest.at(-1)?.seq ?? 0; controls(); return; }
+  if (!data.summary.living) { stop('Everyone has died. Create a person or choose someone to revive.'); return; }
   if (pendingSign) { report(pendingSign); pendingSign = null; controls(); return; }
   if (data.viewing !== null) { report(`Looking back at day ${Math.floor(data.viewing / HOURS_PER_DAY) + 1}. Press Return to now.`); controls(); return; }
   if (playing) {
@@ -597,7 +599,7 @@ async function refreshSaved() {
 }
 
 play.addEventListener('click', () => {
-  if (armed) { armed = null; renderDivine(); }
+  tools.cancel();
   if (playing) { stop(busy ? 'Pausing…' : 'Paused. Press Play to keep going.'); return; }
   playing = true; report('Playing…'); controls(); playStep();
 });
@@ -676,31 +678,20 @@ function renderSky(snapshot: Snapshot) {
 }
 atlas.canvas.addEventListener('click', event => {
   if (!world) return;
-  if (busy && armed) return;
+  if (busy && tools.targeting) return;
   if (dragged) { dragged = false; return; }
-  if (armed !== null) {
-    const tile = atlas.findTile(event);
-    if (tile === null) { report('That is water. Place the sign on land.', true); return; }
-    const power = armed;
-    armed = null; stop(); renderDivine();
-    request({ command: 'divine', power, tile }, power === 'omen' ? 'A sign appears…' : `${power} over the region…`);
+  if (tools.click(event)) return;
+  const id = atlas.findPerson(event, world);
+  if (id !== null) {
+    follow(id);
+    if (!tools.activatePerson()) { if (zoom === 'whole') setZoom('close'); page('characters'); }
+    else if (!phone.matches && !document.body.classList.contains('collapsed')) page('characters');
     return;
   }
-  const id = atlas.findPerson(event, world);
-  if (id !== null) { follow(id); if (zoom === 'whole') setZoom('close'); page('characters'); return; }
   const tile = atlas.findTile(event);
   if (tile === null) return;
   follow(null); place = tile;
   setZoom(zoom === 'whole' ? 'close' : zoom);
-});
-for (const button of powerButtons) button.addEventListener('click', () => {
-  if (playing) stop('Paused for a sign.'); hideMobile();
-  const power = button.dataset.power as Divine;
-  armed = armed === power ? null : power;
-  if (armed === 'rain') setLayer('water');
-  else if (armed === 'bounty' || armed === 'blight') setLayer('food');
-  else if (armed === 'omen') setLayer('people');
-  renderDivine();
 });
 for (const button of layerButtons) button.addEventListener('click', () => setLayer(button.dataset.layer as Layer));
 for (const button of newsButtons) button.addEventListener('click', () => {
@@ -742,7 +733,7 @@ for (const button of document.querySelectorAll<HTMLElement>('[data-open]')) {
   button.onclick=()=>{
     const id=button.dataset.open!;
     if (playing && id !== 'stats') stop('Paused.');
-    if (armed && id !== 'help') { armed=null;renderDivine(); }
+    if (id !== 'help') tools.cancel();
     get<HTMLDialogElement>(id).showModal();
   };
 }
@@ -847,12 +838,14 @@ atlas.canvas.onwheel=e=>{
 };
 atlas.canvas.onpointerdown=e=>{
   dragged=false;
-  if (e.button!==0 || !world || zoom==='whole') return;
+  if (!world) return;
+  if (tools.start(e)) { dragged=true; return; }
+  if (e.button!==0 || zoom==='whole') return;
   drag={x:e.clientX,y:e.clientY,id:e.pointerId};
   atlas.canvas.setPointerCapture(e.pointerId);
 };
 atlas.canvas.onlostpointercapture=()=>{drag=null;atlas.canvas.classList.remove('dragging');};
-atlas.canvas.onpointerleave=()=>{hover.hidden=true;};
+atlas.canvas.onpointerleave=()=>{hover.hidden=true; tools.leave();};
 atlas.canvas.onpointermove=e=>{
   hover.hidden=true;
   if (!world) return;
@@ -860,13 +853,14 @@ atlas.canvas.onpointermove=e=>{
     const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
     if (!dragged && Math.hypot(dx,dy)<4) return;
     if (!dragged) {
-      following=null; place=null; picker.value='';renderPerson();renderStory();
+      following=null; place=null; picker.value='';tools.selection();renderPerson();renderStory();
       atlas.canvas.classList.add('dragging');
     }
     dragged=true;atlas.pan(dx,dy);drag.x=e.clientX;drag.y=e.clientY;redraw();return;
   }
+  if (tools.painting) { tools.move(e); return; }
   if (e.pointerType!=='mouse' || playing) return;
-  const tile=atlas.findTile(e), id=armed ? null : atlas.findPerson(e,world);
+  const tile=atlas.findTile(e), id=tools.targeting ? null : atlas.findPerson(e,world);
   if (id===null && tile===null) return;
   hover.textContent=id===null?atlas.describe(tile!,world):world.people[id-1].name+' · Click to follow';
   hover.hidden=false;
@@ -876,11 +870,17 @@ atlas.canvas.onpointermove=e=>{
 };
 atlas.canvas.addEventListener('click',()=>{hover.hidden=true;});
 new ResizeObserver(redraw).observe(atlas.canvas);
+new ResizeObserver(([entry]) => {
+  atlas.dockHeight = entry.contentRect.height;
+  document.documentElement.style.setProperty('--dock-height', atlas.dockHeight + 'px');
+  redraw();
+}).observe(document.querySelector('.authority')!);
 document.addEventListener('keydown',e=>{
   if (document.querySelector('dialog[open]') || e.altKey || e.metaKey || e.ctrlKey ||
     (e.target instanceof HTMLElement && e.target.matches('input,select,textarea'))) return;
+  if (tools.key(e.key)) { e.preventDefault(); return; }
   if (e.key==='Escape') {
-    if (armed) {armed=null;renderDivine();} else if (document.body.classList.contains('sheet')) hideMobile();
+    if (tools.targeting) tools.cancel(); else if (document.body.classList.contains('sheet')) hideMobile();
     else follow(null);
   } else if (e.code==='Space' && !e.repeat && !(e.target instanceof HTMLButtonElement)) {
     e.preventDefault();play.click();

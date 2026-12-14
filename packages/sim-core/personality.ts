@@ -49,7 +49,7 @@ function remember(a: Agent, other: Agent, kind: Moment, change: number, tick: nu
 
 // Only completed events affect the two people's memories. There is no extra random stream.
 export function experience(state: State, fact: EventFact, tick: number) {
-  if (tick <= state.config.socialAfter || !('agent' in fact)) return;
+  if (tick <= state.config.socialAfter || !('agent' in fact) || fact.agent === undefined) return;
   const person = (id: number) => state.agents[id - 1];
   const a = person(fact.agent);
   const credit = (amount: number) => { a.social.reputation = clamp(a.social.reputation + amount); };

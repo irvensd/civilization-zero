@@ -9,7 +9,7 @@ export const dayOf = (tick: number) => Math.floor(tick / HOURS_PER_DAY) + 1;
 const words = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 const word = (n: number) => n <= 10 ? words[n] : String(n);
 const cause = (value: string) => value === 'old-age' ? 'old age' : value === 'multiple' ? 'hunger and thirst'
-  : value === 'violence' ? 'their wounds' : value === 'illness' ? 'illness' : value;
+  : value === 'judgment' ? 'divine judgment' : value === 'violence' ? 'their wounds' : value === 'illness' ? 'illness' : value;
 
 /** A person's name, as the observer knows it. */
 export const nameOf = (people: readonly Person[], id: number) => people[id - 1]?.name ?? `Person ${id}`;
@@ -83,6 +83,7 @@ export function describe(event: WorldEvent, people: readonly Person[], religions
     case 'tech-discovered': return `${when}: ${name(event.agent)} worked out ${event.tech}.`;
     case 'religion-founded': return `${when}: ${name(event.agent)} made up a faith, ${event.name}.`;
     case 'converted': return `${when}: ${name(event.agent)} joined ${event.name}.`;
+    case 'miracle': return when + ' · ' + event.message;
     case 'sign': return event.power === 'omen' ? `${when}: a sign appeared in the sky.`
       : `${when}: ${event.power} touched the region.`;
     case 'government-formed': return `${when}: a settlement chose ${name(event.agent)} as its leader and a rule of ${event.law}.`;

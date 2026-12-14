@@ -56,3 +56,12 @@ test('fit, focus, pan and hit-testing agree across screen sizes', () => {
     }
   }
 });
+
+test('Walk to takes the shortest connected route and never crosses open water', async () => {
+  const { walkingRoute } = await import('../apps/diagnostics/atlas.ts');
+  const land = new Uint8Array(49);
+  for (const i of [8,9,10,17,24,23,22,26]) land[i]=2;
+  assert.deepEqual(walkingRoute(land,7,8,22),[9,10,17,24,23,22]);
+  assert.equal(walkingRoute(land,7,8,26),null);
+  assert.deepEqual(walkingRoute(land,7,8,8),[]);
+});

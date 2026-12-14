@@ -36,7 +36,7 @@ const sparse = (values: Uint8Array, min: number) => {
   return list;
 };
 
-async function publish(world: Simulation, fresh = false, view: { state: WorldState; tick: number } | null = null) {
+async function publish(world: Simulation, fresh = false, view: { state: WorldState; tick: number } | null = null, terrainChanged = false, feedback?: string) {
   const state = view?.state ?? world.snapshot();
   const summary = summarize(state);
   send({ type: 'snapshot', summary, digest: await stateDigest(state), seed: state.config.seed,
@@ -44,9 +44,13 @@ async function publish(world: Simulation, fresh = false, view: { state: WorldSta
     food: { stock: state.grid.food, capacity: state.grid.foodCap }, water: { stock: state.grid.water, capacity: state.grid.waterCap },
     claims: state.grid.claims, shelters: state.shelters, businesses: state.businesses, governments: state.governments, religions: state.religions, signs: state.signs,
     chronicle: state.chronicle.slice(-400), paths: sparse(state.grid.paths, 1), soil: sparse(state.grid.soil, 2), game: sparse(state.grid.game, 3),
-    divine: state.divine.slice(-8),
+    fresh, god: state.god, canUndo: world.canUndo, feedback,
+    divine: state.divine.slice(-8).flatMap((act): WorldState['divine'] => {
+      if (act.power !== 'god') return [act];
+      return act.command.type === 'sign' ? [{ tick: act.tick, tile: act.tile, power: act.command.power }] : [];
+    }),
     history: world.history(), viewing: view ? view.tick : null, liveTick: world.tick,
-    ...(fresh ? { terrain: state.grid.terrain, elevation: state.grid.elevation } : {}) });
+    ...(fresh || terrainChanged || view ? { terrain: state.grid.terrain, elevation: state.grid.elevation } : {}) });
 }
 
 self.onmessage = async (message: MessageEvent<Request>) => {
@@ -70,6 +74,30 @@ self.onmessage = async (message: MessageEvent<Request>) => {
       if (!Number.isInteger(request.tile) || request.tile < 0) throw new Error('Invalid sign location');
       collect(sim.act(request.power, request.tile));
       await publish(sim);
+    } else if (request.command === 'god' && sim) {
+      const action = request.action;
+      const events = sim.intervene(action, true);
+      collect(events);
+      const last = events.at(-1);
+      let feedback = last?.kind === 'miracle' ? last.message : undefined;
+      if (action.type === 'smite') feedback = sim.inspect(action.id)!.name + ' has died · Undo or revive to restore life';
+      if (action.type === 'order') {
+        const a = sim.inspect(action.id)!;
+        if (a.death) feedback = a.name + ' died. Choose Revive to bring them back.';
+        else if (a.decision?.outcome === 'unavailable') {
+          feedback = action.action === 'build' ? 'Carry wood to an unfinished site. A second builder must help finish it.'
+            : action.action === 'chop' ? 'Find a tree and leave room for wood.'
+            : action.action === 'eat' || action.action === 'drink' ? 'Pack empty. Use Supply first.'
+            : 'No stock here or your pack is full.';
+        }
+      }
+      await publish(sim, false, null, action.type === 'paint' && !['spring','orchard','herd'].includes(action.brush), feedback);
+    } else if (request.command === 'undo' && sim) {
+      sim.undo();
+      const log = sim.snapshot().chronicle;
+      latest = log.slice(-30);
+      milestones = log.filter(isMilestone).slice(-120);
+      await publish(sim, false, null, true, 'Last intervention undone');
     } else if (request.command === 'verify' && sim) {
       const saved = sim.snapshot();
       if (saved.tick > 25_000) throw new Error('Preview replay is limited to 25,000 ticks; use the CLI for longer runs.');
@@ -89,7 +117,7 @@ self.onmessage = async (message: MessageEvent<Request>) => {
     } else if (request.command === 'rewind' && sim) {
       if (!Number.isInteger(request.tick) || request.tick < 0) throw new Error('Invalid time.');
       // Looking back never changes the live world: build a read-only view from the nearest kept snapshot.
-      if (request.tick === sim.tick) { await publish(sim); return; }
+      if (request.tick === sim.tick) { await publish(sim, false, null, true); return; }
       const state = sim.viewAt(request.tick);
       if (!state) throw new Error('No saved history reaches that far back.');
       await publish(sim, false, { state, tick: request.tick });
