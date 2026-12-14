@@ -23,7 +23,7 @@ export function canShare(donor: Agent, other: Agent, resource: Resource): boolea
     other[resource] === 0 && needFor(other, resource) >= 285;
 }
 
-export function socialOptions(state: State, agent: Agent, people: Buckets, sites: ReadonlyMap<number, Shelter>, tick: number): Intent[] {
+export function socialOptions(state: State, agent: Agent, people: Buckets, sites: ReadonlyMap<number, Shelter>, tick: number, mayStart = true): Intent[] {
   const { tile } = agent;
   const cells = [tile, ...neighbors(tile, state.config.size)];
   const options: Intent[] = [];
@@ -57,7 +57,7 @@ export function socialOptions(state: State, agent: Agent, people: Buckets, sites
       else if (!agent.wood && work !== undefined) {
         const source = cells.find(cell => state.grid.wood[cell] > 0);
         if (source !== undefined) options.push({ kind: 'move', reason: 'shelter', score: 56 + shelter, tile: source, resource: null });
-      } else if (work === undefined && !cells.some(cell => sites.has(cell)) && state.grid.wood[tile] && nearby.some(other =>
+      } else if (mayStart && work === undefined && !cells.some(cell => sites.has(cell)) && state.grid.wood[tile] && nearby.some(other =>
         other.id !== agent.id && ageAt(other, tick) >= ADULT_AGE && !other.death)) {
         options.push({ kind: agent.wood ? 'build' : 'collect-wood', reason: 'shelter', score: 61 + Math.floor(agent.thrift / 16), tile, resource: null });
       }

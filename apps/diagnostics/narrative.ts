@@ -71,6 +71,8 @@ export function describe(event: WorldEvent, people: readonly Person[], religions
     case 'birth': return `${when}: ${name(event.agent)} was born to ${namesOf(people, event.parents).join(' and ')}.`;
     case 'death': return `${when}: ${name(event.agent)} died of ${cause(event.cause)}.`;
     case 'family-formed': return `${when}: ${name(event.agent)} and ${name(event.partner)} formed a household.`;
+    case 'village-growth': return when + ' · ' + event.name + ' grew to ' + event.houses + (event.houses === 1 ? ' home.' : ' homes.');
+    case 'harvest': return when + ' · ' + event.name + ' harvested ' + event.food + ' food.';
     case 'shelter-built': return `${when}: ${event.builders.length} people finished a shelter together.`;
     case 'business-opened': return `${when}: ${name(event.agent)} opened a ${event.good} stall.`;
     case 'business-closed': return `${when}: ${name(event.agent)}'s ${event.good} stall closed because ${event.why === 'no-customers' ? 'nobody came' : 'its owner died'}.`;

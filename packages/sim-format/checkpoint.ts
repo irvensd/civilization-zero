@@ -5,17 +5,17 @@ import type { Social } from '../sim-core/personality.ts';
 import { integer, object, resolveConfig } from '../sim-core/config.ts';
 import { BUSINESS_LIMIT, CAUSES, CHRONICLE_LIMIT, DIVINE_LIMIT, DIVINE_POWERS, FOUNDERS, GOVERNMENT_LIMIT, HOURS_PER_DAY, HOURS_PER_YEAR, LAWS, LOAD_LIMIT, MAX_DEBT, MAX_HEALTH, MAX_TICK, MEMORY_LIMIT, PARTNER_LIMIT, PATH_LIMIT, MAX_LIVING, MAX_PERSON_ID, PLAN_KINDS, RELIGION_LIMIT, SEXES, SHELTER_WOOD, SIGN_LIMIT, SOIL_LIMIT, STALL_LIMIT, TECHS, TENETS, VERSIONS, WORLD_FAITHS, gameCapacity, woodCapacity } from '../sim-core/model.ts';
 import type { Agent, Business, DivineAct, Government, Grid, Law, Ledger, Observation, Plan, Religion, Shelter, Sign, State, Tallies, Tenet, Tech, Totals, WorldEvent } from '../sim-core/model.ts';
-import { neighbors } from '../sim-core/spatial.ts';
+import { neighbors, tileDistance } from '../sim-core/spatial.ts';
 
 export const MAX_SAVE_BYTES = 16 * 1024 * 1024;
 const MAGIC = 'civilization-zero';
 const gridKeys = ['terrain', 'elevation', 'foodCap', 'waterCap', 'food', 'water', 'wood', 'soil', 'paths', 'claims', 'game'] as const;
 const actions = ['consume', 'gather', 'move', 'rest', 'wait', 'share', 'collect-wood', 'build', 'attack', 'trade', 'steal', 'stock', 'withdraw'] as const;
-const reasons = ['reserves', 'exploration', 'known-resource', 'need', 'fatigue', 'idle', 'help', 'shelter', 'family', 'illness', 'desperation', 'revenge', 'business', 'sign'] as const;
+const reasons = ['reserves', 'exploration', 'known-resource', 'need', 'fatigue', 'idle', 'help', 'shelter', 'family', 'illness', 'desperation', 'revenge', 'business', 'village', 'sign'] as const;
 const outcomes = ['applied', 'unavailable'] as const;
 const eventKinds = ['resource-discovered', 'resource-depleted', 'death', 'shared', 'shelter-built', 'family-formed', 'birth',
   'fight', 'theft', 'fell-ill', 'business-opened', 'business-closed', 'business-inherited', 'trade', 'tech-discovered',
-  'religion-founded', 'converted', 'sign', 'miracle', 'government-formed'] as const;
+  'religion-founded', 'converted', 'sign', 'miracle', 'village-growth', 'harvest', 'government-formed'] as const;
 const targeting = new Set(['share', 'attack', 'trade', 'steal', 'stock', 'withdraw']);
 const resources = ['food', 'water'] as const;
 
@@ -51,7 +51,7 @@ function encodeGrid(grid: Grid): Record<(typeof gridKeys)[number], string> {
 function canonicalPayload(state: State) {
   const { config, tick, nextEvent, founderRandomState, grid, agents, ledger, shelters, businesses, tech, religions, governments, tallies, divine, signs, chronicle } = state;
   return { config, tick, nextEvent, founderRandomState, grid: encodeGrid(grid),
-    agents: agents.filter(a => !a.death), archive: agents.filter(a => a.death), ledger, shelters, businesses, tech, religions, governments, tallies, divine, signs, chronicle, ...(state.god ? { god: state.god } : {}) };
+    agents: agents.filter(a => !a.death), archive: agents.filter(a => a.death), ledger, shelters, businesses, tech, religions, governments, tallies, divine, signs, chronicle, ...(state.villages ? { villages: state.villages } : {}), ...(state.god ? { god: state.god } : {}) };
 }
 
 function canonicalJSON(value: unknown): string {
@@ -220,7 +220,8 @@ export async function decodeSave(text: string): Promise<State> {
   const legacy = versions.schema === 10 && versions.rules === 10;
   const prior = legacy || (versions.schema === 11 && versions.rules === 11);
   const upgrade = prior || (versions.schema === 12 && versions.rules === 12);
-  const expected = upgrade ? { ...VERSIONS, schema: versions.schema, rules: versions.rules } : VERSIONS;
+  const preVillage = upgrade || (versions.schema === 13 && versions.rules === 13);
+  const expected = preVillage ? { ...VERSIONS, schema: versions.schema, rules: versions.rules } : VERSIONS;
   for (const [key, v] of Object.entries(expected)) {
     if (versions[key] !== v) throw new Error(`Incompatible checkpoint ${key} version`);
   }
@@ -402,6 +403,44 @@ export async function decodeSave(text: string): Promise<State> {
     + shelters.reduce((sum, s) => sum + s.wood, 0) + ledger.woodLost;
   if (woodStock !== grid.terrain.reduce((sum, terrain) => sum + woodCapacity(terrain), 0) + ledger.woodRegrown) throw new Error('Imbalanced wood ledger');
   const state: State = { config, tick, nextEvent, founderRandomState, grid, agents, ledger, shelters, businesses, tech, religions, governments, tallies, divine, signs, chronicle };
+  if (!preVillage && obj.villages !== undefined) {
+    const used = new Set<number>(), names = new Set<string>();
+    const land = (value:unknown) => {
+      const t = integer(value,0,n-1,'village tile');
+      if (!grid.terrain[t]) throw new Error('Village on water');
+      return t;
+    };
+    state.villages = array(obj.villages,shelters.length,'villages').map(raw=>{
+      const v = object(raw,'village'), center = land(v.center);
+      const name = string(v.name,80,'village name');
+      const founded = integer(v.founded,1,tick,'village date');
+      const houses = array(v.houses,shelters.length,'houses').map(value=>{
+        const t = land(value);
+        if (used.has(t) || built.get(t)?.completed == null || tileDistance(t,center,config.size)>14) throw new Error('Invalid village house');
+        used.add(t);return t;
+      });
+      if (houses[0]!==center || names.has(name) || built.get(center)!.completed!>founded) throw new Error('Invalid village center');
+      names.add(name);
+      const farms = array(v.farms,n,'farms').map(value=>{
+        const f = object(value,'farm'), tile = land(f.tile);
+        if (used.has(tile) || built.has(tile) || ![1,2].includes(grid.terrain[tile]) ||
+          !houses.some(h=>tileDistance(h,tile,config.size)<=6)) throw new Error('Invalid farm');
+        used.add(tile);
+        return { tile, planted: integer(f.planted,founded,tick,'planting date'),
+          growth:integer(f.growth,0,3,'crop growth'), harvests:integer(f.harvests,0,tick,'harvests') };
+      });
+      const roads = array(v.roads,n,'roads').map((value):[number,number]=>{
+        const pair=array(value,2,'road'), a=land(pair[0]), b=land(pair[1]);
+        if (tileDistance(a,b,config.size)!==1 || grid.paths[a]!==PATH_LIMIT || grid.paths[b]!==PATH_LIMIT) throw new Error('Invalid road');
+        return [a,b];
+      });
+      const harvested = integer(v.harvested,0,ledger.regrown.food,'village harvest');
+      const lastHarvest = v.lastHarvest === null ? null : integer(v.lastHarvest,founded,tick,'harvest date');
+      if (Boolean(harvested)!==(lastHarvest!==null)) throw new Error('Invalid harvest total');
+      return { center, name, founded, houses, farms, roads, harvested, lastHarvest };
+    });
+    if (state.villages.reduce((n,v)=>n+v.harvested,0)>ledger.regrown.food) throw new Error('Invalid total crop yield');
+  }
   if (!prior && obj.god !== undefined) {
     const g = object(obj.god, 'God mode');
     const alive = (raw: unknown) => {
@@ -424,5 +463,6 @@ export async function decodeSave(text: string): Promise<State> {
     if (await digestOf([expected, old]) !== envelope.digest) throw new Error('Checkpoint digest mismatch');
   } else if (await digestOf([expected, canonicalPayload(state)]) !== envelope.digest) throw new Error('Checkpoint digest mismatch');
   if (upgrade) upgradeNames(state);
+  if (preVillage && tick>24) config.villagesAfter=tick;
   return state;
 }

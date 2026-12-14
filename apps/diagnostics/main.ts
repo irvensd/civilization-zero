@@ -1,4 +1,7 @@
 /// <reference types="vite/client" />
+import { villageAt } from './settlements.ts';
+import { villagePanel, featured } from './village-panel.ts';
+import { stage } from '../../packages/sim-core/villages.ts';
 import { human, appearance, activity } from './humans.ts';
 import credits from './credits.txt?raw';
 import { cover, decorate, icon } from './art.ts';
@@ -63,7 +66,7 @@ const legends = {
   bonds: 'Solid mint lines show trust. Dashed coral lines show rivals. Pale lines mark acquaintances. Select a person to see their view.',
   people: 'Zoom in to watch named residents. Gold dots mark people from afar. Lime dots mean illness. Tap land to recenter.',
   generations: 'Match dots to the generation key under Follow a person. Colors repeat every five generations.',
-  lands: 'Colored borders mark claimed land. A cluster of roofs marks a settlement with a leader.',
+  lands: 'Colored borders mark claimed land. Tap a settlement name to visit its founding house.',
   faiths: 'Dots are colored by faith · Grey: no faith · Same color means the same religion',
   food: 'Green: food available · Orange: running low · Red: empty · Pale dots: people',
   water: 'Blue: water available · Orange: running low · Red: empty · Pale dots: people',
@@ -84,7 +87,7 @@ let pendingSave: 'keep' | 'download' | null = null;
 
 let queued: Request | null = null;
 const tools = godTools({
-  atlas, redraw, world: () => world, selected: () => following, follow, layer:setLayer,
+  atlas, redraw, visit, world: () => world, selected: () => following, follow, layer:setLayer,
   focus: () => setZoom('street'), fit: () => setZoom('whole'),
   pause: () => { if (playing) stop(); hideMobile(); },
   report, send: command => { if (busy) queued = command; else request(command); },
@@ -164,7 +167,7 @@ function redraw() {
   get<HTMLButtonElement>('zoom-in').disabled = zoom === 'street';
   get<HTMLButtonElement>('zoom-out').disabled = zoom === 'whole';
   get('inspect').hidden = following === null && place === null;
-  get('marker').textContent = following !== null ? named(following) : 'Land';
+  get('marker').textContent = following !== null ? named(following) : (place===null ? undefined : villageAt(world,place)?.name) ?? 'Land';
   const tile = (following === null ? undefined : world.people[following - 1]?.tile) ?? place;
   get('tile-info').textContent = tile === null ? 'Tap land to explore' : atlas.describe(tile, world);
   get('map-legend').textContent = legends[layer];
@@ -229,7 +232,7 @@ function why(person: PersonView): string {
     return 'Tried to act, but could not finish that action this hour.';
   }
   switch (d.kind) {
-    case 'move': return d.reason === 'known-resource' ? `Heading toward a known source of ${resource} to replenish their supplies.` :
+    case 'move': return d.reason === 'village' ? 'Heading back to their village.' : d.reason === 'known-resource' ? `Heading toward a known source of ${resource} to replenish their supplies.` :
       d.reason === 'family' ? 'Heading back to the shelter they call home.' : d.reason === 'shelter' ? 'Looking for wood to help build a shelter.' :
       d.reason === 'business' ? 'Heading back to the stall they run.' : 'Exploring nearby land to find useful places.';
     case 'gather': return `Gathering ${resource} so they have some for later.`;
@@ -314,6 +317,8 @@ function headline(event: WorldEvent) {
     case 'shared': return `${named(event.agent)} shared ${event.resource} with ${named(event.recipient)}.`;
     case 'birth': return `${named(event.agent)} was born to ${event.parents.map(named).join(' and ')} (generation ${event.generation}).`;
     case 'family-formed': return `${named(event.agent)} and ${named(event.partner)} formed a household.`;
+    case 'village-growth': return event.name + ' is now a ' + stage(event.houses).toLowerCase() + ' with ' + event.houses + (event.houses===1?' home.':' homes.');
+    case 'harvest': return event.name + ' harvested ' + event.food + ' food.';
     case 'shelter-built': return `${event.builders.length} people finished building a shelter together.`;
     case 'resource-depleted': return `${named(event.agent)} took the last ${event.resource} from a spot.`;
     case 'resource-discovered': return `${named(event.agent)} found ${event.resource === 'water' ? 'drinking water' : 'food'}.`;
@@ -456,12 +461,13 @@ function renderTrends() {
 }
 function update(snapshot: Snapshot) {
   if (snapshot.fresh) {
-    place = null;
+    place = snapshot.demo ? featured(snapshot)?.center ?? null : null;
+    get('preview-note').hidden=!snapshot.demo;
     following = snapshot.summary.tick===0 && !snapshot.people[25]?.death ? 26 : null;
-    zoom = following ? 'street' : 'whole';
+    zoom = following || place!==null ? 'street' : 'whole';
     layer = 'people';
     for (const btn of layerButtons) btn.setAttribute('aria-pressed',String(btn.dataset.layer === layer));
-    page(following ? 'characters' : 'summary',false);
+    page(following ? 'characters' : place!==null ? 'villages' : 'summary',false);
     hideMobile();
     get<HTMLDialogElement>('worlds').close();
     cover(get<HTMLCanvasElement>('cover'), snapshot.seed);
@@ -545,6 +551,7 @@ function update(snapshot: Snapshot) {
   }
   optionsCount = world.people.length;
   picker.value = following === null ? '' : String(following);
+  panel.update(snapshot,place);
   tools.update(snapshot);
   redraw(); renderPerson(); renderPeople(); renderStory(); renderTrends(); renderNews(Boolean(snapshot.terrain));
 }
@@ -686,6 +693,15 @@ document.addEventListener('visibilitychange', () => {
     if (!playing && world) { playing = true; report('Playing…'); controls(); playStep(); }
   }
 });
+function visit(tile:number) {
+  if(!world) return;
+  tools.cancel();
+  follow(null); place=tile;
+  panel.update(world,tile);
+  setLayer('people');setZoom('street');hideMobile();
+}
+const panel=villagePanel(visit);
+get('scan-villages').onclick=()=>{tools.cancel();follow(null);setLayer('lands');setZoom('whole');hideMobile();};
 get('config').addEventListener('submit', event => { event.preventDefault(); stop(); request({ command: 'new', populationLimit: population.valueAsNumber, seed: seed.valueAsNumber, size: Number(size.value) }, 'Making a new island…'); });
 for (const button of buttons) button.addEventListener('click', () => request({ command: 'advance', ticks: Number(button.dataset.ticks) }, 'Skipping ahead…'));
 verify.addEventListener('click', () => request({ command: 'verify' }, 'Replaying from the very start…'));
@@ -734,6 +750,8 @@ atlas.canvas.addEventListener('click', event => {
   if (busy && tools.targeting) return;
   if (dragged) { dragged = false; return; }
   if (tools.click(event)) return;
+  const center=atlas.findSettlement(event);
+  if(center!==undefined) { visit(center);page('villages',!phone.matches);return; }
   const id = atlas.findPerson(event, world);
   if (id !== null) {
     follow(id);
@@ -743,6 +761,7 @@ atlas.canvas.addEventListener('click', event => {
   }
   const tile = atlas.findTile(event);
   if (tile === null) return;
+  if(villageAt(world,tile) || world.shelters.some(s=>s.tile===tile)) { visit(tile); page('villages',!phone.matches); return; }
   follow(null); place = tile;
   setZoom(zoom === 'whole' ? 'close' : zoom);
 });
@@ -753,7 +772,7 @@ for (const button of newsButtons) button.addEventListener('click', () => {
   renderNews(true);
 });
 storyDay.addEventListener('input', () => { storyDay.dataset.touched = 'yes'; renderStory(); });
-request({ command: 'new', populationLimit: population.valueAsNumber, seed: seed.valueAsNumber, size: Number(size.value) }, 'Making the island…');
+request({ command: 'new', demo:true, populationLimit: population.valueAsNumber, seed: seed.valueAsNumber, size: Number(size.value) }, 'Making the island…');
 
 const phone = matchMedia('(max-width: 940px)');
 function hideMobile() { document.body.classList.remove('sheet'); }

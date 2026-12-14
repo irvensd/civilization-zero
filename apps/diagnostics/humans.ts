@@ -195,6 +195,7 @@ export class Crowd {
     selected:number|null, clock:number, names:boolean) {
     this.#hits = [];
     const size = Math.min(62*ratio, Math.max(14*ratio,unit*.84));
+    const buildings=new Set(world.shelters.map(s=>s.tile));
     const groups = new Map<number,number>();
     const people = world.people.filter(a=>!a.death);
     for (const a of people) groups.set(a.tile,(groups.get(a.tile)??0)+1);
@@ -207,9 +208,10 @@ export class Crowd {
       seen.set(a.tile,index+1);
       const focus = a.id === selected, crown = a.id === world.god?.controlled;
       const look = appearance(world.seed,a,world.summary.tick);
-      const h = size * look.height * (n>1 && !focus ? .79 : 1);
+      const doorstep=buildings.has(a.tile);
+      const h = size * look.height * (doorstep && !focus ? .76 : 1) * (n>1 && !focus ? .79 : 1);
       const x = cx + (n>1 ? (index/(n-1)-.5)*size*.78 : 0);
-      const y = cy + h*.43;
+      const y = cy + h*.43 + (doorstep ? unit*.29 : 0);
       actors.push({a,x,y,h,look,focus,crown,priority:focus?2:crown?1:0});
     }
     actors.sort((a,b)=>a.priority-b.priority || a.y-b.y);

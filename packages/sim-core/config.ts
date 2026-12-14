@@ -22,7 +22,7 @@ export const DEFAULT_CONFIG: Readonly<WorldConfig> = Object.freeze({
 export function resolveConfig(input: unknown = {}): WorldConfig {
   const settings = object(input, 'config');
   for (const key of Object.keys(settings)) {
-    if (!Object.hasOwn(DEFAULT_CONFIG, key)) throw new Error(`Unknown config field: ${key}`);
+    if (key !== 'villagesAfter' && !Object.hasOwn(DEFAULT_CONFIG, key)) throw new Error(`Unknown config field: ${key}`);
   }
   function read(key: keyof WorldConfig, min: number, max: number) {
     return integer(Object.hasOwn(settings, key) ? settings[key] : DEFAULT_CONFIG[key], min, max, key);
@@ -30,6 +30,7 @@ export function resolveConfig(input: unknown = {}): WorldConfig {
   const size = read('size', 128, 512);
   if (size !== 128 && size !== 256 && size !== 512) throw new Error('size must be 128, 256 or 512');
   return {
+    ...(Object.hasOwn(settings,'villagesAfter') ? { villagesAfter:integer(settings.villagesAfter,0,MAX_TICK,'villagesAfter') } : {}),
     socialAfter: read('socialAfter', 0, MAX_TICK), populationLimit: read('populationLimit', FOUNDERS, MAX_LIVING), seed: read('seed', 0, 0xffffffff), size, ruggedness: read('ruggedness', 0, 100),
     foodAbundance: read('foodAbundance', 0, 100), waterDensity: read('waterDensity', 0, 100),
     replenishment: read('replenishment', 0, 100),

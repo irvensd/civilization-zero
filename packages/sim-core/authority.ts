@@ -1,3 +1,4 @@
+import { plantField, repairLand } from './villages.ts';
 import { personName } from './names.ts';
 import { integer, object } from './config.ts';
 import { DIVINE_POWERS, HOURS_PER_YEAR, LAND, LOAD_LIMIT, MAX_HEALTH, RELIGION_LIMIT, SEXES, TECHS, gameCapacity, woodCapacity } from './model.ts';
@@ -14,6 +15,7 @@ export type Trait = typeof TRAITS[number];
 export type Brush = typeof BRUSHES[number];
 export type Order = typeof ORDERS[number];
 export type GodCommand =
+  | { type:'farm'; tile:number }
   | { type: 'paint'; brush: Brush; radius: number; tiles: number[] }
   | { type: 'sign'; power: Divine; tile: number }
   | { type: 'create'; id: number; sex: Sex; tile: number }
@@ -34,6 +36,7 @@ function enumValue<T extends string>(value: unknown, allowed: readonly T[]): T {
 export function readCommand(raw: unknown, size: number, people: number): GodCommand {
   const c = object(raw, 'intervention'), type = c.type;
   const tile = (t: unknown) => integer(t, 0, size * size - 1, 'map tile');
+  if (type === 'farm') return {type,tile:tile(c.tile)};
   if (type === 'paint') {
     if (!Array.isArray(c.tiles) || !c.tiles.length || c.tiles.length > size * size) throw new Error('Invalid brush stroke.');
     return { type, brush: enumValue(c.brush, BRUSHES), radius: integer(c.radius, 0, 12, 'radius'), tiles: c.tiles.map(tile) };
@@ -107,6 +110,7 @@ function paint(state: State, cmd: Extract<GodCommand, {type: 'paint'}>): string 
     changed.add(t);
   }
   if (!changed.size) throw new Error(skipped ? 'Choose an interior tile. People, graves, shelters and omens stay on dry land.' : 'That terrain is already here.');
+  if (Object.hasOwn(LAND,brush)) repairLand(state);
   for (const a of state.agents) {
     a.memory = a.memory.filter(o => !changed.has(o.tile));
     if (a.goal !== null && !grid.terrain[a.goal]) a.goal = null;
@@ -150,6 +154,7 @@ export function intervene(state: State, cmd: Exclude<GodCommand, { type: 'sign' 
   if ((cmd.type === 'create' || (cmd.type === 'person' && cmd.action === 'revive')) && living.length >= config.populationLimit) {
     throw new Error('This world is at its population limit.');
   }
+  if (cmd.type === 'farm') return plantField(state,cmd.tile);
   if (cmd.type === 'paint') return { tile: cmd.tiles[0], message: paint(state, cmd) };
   if (cmd.type === 'world') {
     const tile = living[0]?.tile ?? agents[0].tile;

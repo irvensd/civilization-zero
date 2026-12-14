@@ -36,15 +36,15 @@ const sparse = (values: Uint8Array, min: number) => {
   return list;
 };
 
-async function publish(world: Simulation, fresh = false, view: { state: WorldState; tick: number } | null = null, terrainChanged = false, feedback?: string) {
+async function publish(world: Simulation, fresh = false, view: { state: WorldState; tick: number } | null = null, terrainChanged = false, feedback?: string, demo=false) {
   const state = view?.state ?? world.snapshot();
   const summary = summarize(state);
   send({ type: 'snapshot', summary, digest: await stateDigest(state), seed: state.config.seed,
     size: state.config.size, people: state.agents.map(({ memory, goal, discoveries, ...person }) => person), latest, milestones,
     food: { stock: state.grid.food, capacity: state.grid.foodCap }, water: { stock: state.grid.water, capacity: state.grid.waterCap },
-    wood: state.grid.wood, claims: state.grid.claims, shelters: state.shelters, businesses: state.businesses, governments: state.governments, religions: state.religions, signs: state.signs,
+    villages:state.villages??[], wood: state.grid.wood, claims: state.grid.claims, shelters: state.shelters, businesses: state.businesses, governments: state.governments, religions: state.religions, signs: state.signs,
     chronicle: state.chronicle.slice(-400), paths: sparse(state.grid.paths, 1), soil: sparse(state.grid.soil, 2), game: sparse(state.grid.game, 3),
-    fresh, god: state.god, canUndo: world.canUndo, feedback,
+    fresh, demo, god: state.god, canUndo: world.canUndo, feedback,
     divine: state.divine.slice(-8).flatMap((act): WorldState['divine'] => {
       if (act.power !== 'god') return [act];
       return act.command.type === 'sign' ? [{ tick: act.tick, tile: act.tile, power: act.command.power }] : [];
@@ -63,7 +63,8 @@ self.onmessage = async (message: MessageEvent<Request>) => {
       const world = Simulation.create({ seed: request.seed, populationLimit: request.populationLimit, ...(request.size ? { size: request.size } : {}) });
       latest = [];
       milestones = [];
-      await publish(world, true);
+      if(request.demo) await advance(world,78,true);
+      await publish(world, true, null, false, undefined, request.demo);
       sim = world;
     } else if (request.command === 'advance' && sim) {
       if (!Number.isInteger(request.ticks) || request.ticks < 1 || request.ticks > HOURS_PER_YEAR) throw new Error('Invalid time jump');

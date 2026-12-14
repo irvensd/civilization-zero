@@ -3,7 +3,8 @@ import { ground } from './ground.ts';
 import { neighbors } from '../../packages/sim-core/spatial.ts';
 import { bondColor } from './relationships.ts';
 import { landscape } from './terrain.ts';
-import { dwelling } from './landscape.ts';
+import { builtLand, drawSettlements, villageAt } from './settlements.ts';
+import { CROP_STAGES, fieldOptions } from '../../packages/sim-core/villages.ts';
 import type { Snapshot } from './protocol.ts';
 
 export type Layer = 'people' | 'bonds' | 'lands' | 'generations' | 'faiths' | 'food' | 'water';
@@ -49,6 +50,13 @@ export class Atlas {
   route: number[] = [];
   walk(from: number, to: number) {
     return this.#terrain && walkingRoute(this.#terrain, this.#size, from, to);
+  }
+  planting = false;
+  #labels:{left:number;right:number;y:number;tile:number}[]=[];
+  findSettlement(e:MouseEvent) {
+    const box=this.canvas.getBoundingClientRect();
+    const x=(e.clientX-box.left)*this.#ratio,y=(e.clientY-box.top)*this.#ratio;
+    return this.#labels.find(l=>x>=l.left && x<=l.right && Math.abs(l.y-y)<13*this.#ratio)?.tile;
   }
   editing = false;
   dockHeight = 0;
@@ -218,7 +226,9 @@ export class Atlas {
       const [x, y] = at(tile);
       ctx.fillStyle = '#9a7b4226'; ctx.fillRect(x - unit / 2, y - unit / 2, unit, unit);
     }
+    const built=builtLand(world);
     for (const [tile, wear] of world.paths) {
+      if(built.has(tile)) continue;
       const [x, y] = at(tile);
       // Roads wear in three steps; a well-worn path is drawn wider and brighter than a faint trail.
       const spread = wear >= 3 ? unit * .8 : wear === 2 ? unit * .6 : unit * .42;
@@ -235,10 +245,12 @@ export class Atlas {
     if (show && unit>=28*ratio && this.#terrain) {
       for(let y=y0;y<Math.min(size,y1+1);y++) for(let x=x0;x<x1;x++) {
         const tile=y*size+x;
+        if(built.has(tile)) continue;
         ground(ctx,world,this.#terrain,tile,...at(tile),unit);
       }
     }
     if (unit >= 14 && layer === 'people') for (const [tile] of world.game) {
+      if(built.has(tile)) continue;
       if (tile < y0*size || tile >= y1*size || tile%size < x0 || tile%size >= x1) continue;
       const [x, y] = at(tile);
       if (show && unit>=28*ratio) {
@@ -253,21 +265,7 @@ export class Atlas {
     if (night || hour < 7 || hour >= 18) {
       ctx.fillStyle = night ? '#101f420f' : '#ffab5a1a'; ctx.fillRect(0, 0, width, height);
     }
-    const towns = new Set(world.governments.map(g => g.tile));
-    for (const site of world.shelters) {
-      const [x, y] = at(site.tile);
-      if (unit < 6 && !towns.has(site.tile)) {
-        if (site.completed !== null) circle(x, y, 1.8, night ? '#ffd060' : '#bd603b');
-      } else dwelling(ctx, x, y, unit, site.completed !== null, towns.has(site.tile), night);
-    }
-    for (const shop of world.businesses) {
-      if (shop.closed !== null) continue;
-      const [x, y] = at(shop.tile), size = Math.max(3, unit * .5);
-      ctx.fillStyle = shop.good === 'food' ? '#f3e08a' : '#8fe8f2';
-      ctx.fillRect(x - size / 2, y + 1, size, size);
-      ctx.strokeStyle = '#12201d'; ctx.lineWidth = 1;
-      ctx.strokeRect(x - size / 2, y + 1, size, size);
-    }
+    const smoke=drawSettlements(ctx,world,at,unit,night);
     function circle(x: number, y: number, radius: number, fill: string) {
       ctx.fillStyle = fill; ctx.beginPath(); ctx.arc(x, y, radius, 0, 2 * Math.PI); ctx.fill();
     }
@@ -302,21 +300,37 @@ export class Atlas {
       }
       circle(x, y, 6, '#ffca64'); ctx.restore();
     }
-    const labels: { left: number; right: number; y: number }[] = [];
-    if (layer === 'lands') for (const government of world.governments) {
+    if(this.planting && this.#terrain) {
+      for(const tile of fieldOptions(this.#terrain,size,world.villages,world.shelters)) {
+        const [x,y]=at(tile);
+        if(x < -unit || x>width+unit || y < -unit || y>height+unit) continue;
+        if(unit<12) { circle(x,y,unit*.58,'#96ff93');continue; }
+        ctx.fillStyle='#58a63e66';ctx.strokeStyle='#e1ff9e';ctx.lineWidth=ratio*1.5;
+        const d=unit*.43;
+        ctx.fillRect(x-d,y-d,d*2,d*2);ctx.strokeRect(x-d,y-d,d*2,d*2);
+        circle(x,y,unit*.14,'#154c34');
+        ctx.fillStyle='#f0ffd6';ctx.fillRect(x-unit*.08,y-unit*.015,unit*.16,unit*.03);
+        ctx.fillRect(x-unit*.015,y-unit*.08,unit*.03,unit*.16);
+      }
+    }
+    const labels = this.#labels;
+    labels.length=0;
+    const settlements=(world.villages??[]).map(v=>({tile:v.center,name:v.name,law:''}));
+    if (layer === 'lands' || (layer==='people' && zoom==='whole')) for (const government of
+      [...settlements,...world.governments.filter(g=>!settlements.some(s=>s.tile===g.tile))]) {
       const [x, y] = at(government.tile);
       ctx.strokeStyle = government.law === 'provision' ? '#a8e6a1' : '#f0d48a'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(x, y - .5, 9, 0, Math.PI * 2); ctx.stroke();
       // The settlement's name sits beside its ring, so a glance at the map says who lives where.
       if (x < 0 || y < 0 || x > width || y > height) continue;
-      ctx.font = '600 15px ui-monospace, SFMono-Regular, monospace';
+      ctx.font = '700 '+13*ratio+'px DM, sans-serif';
       ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
       const length = ctx.measureText(government.name).width;
       const left = x + length + 16 < width ? x + 13 : x - length - 13;
       const right = left + length;
-      if (labels.some(box => Math.abs(box.y - y) < 19 && box.left < right + 6 && box.right > left - 6)) continue;
-      labels.push({ left, right, y });
-      ctx.lineWidth = 3; ctx.strokeStyle = '#0b1618cc'; ctx.strokeText(government.name, left, y - .5);
+      if (labels.some(box => Math.abs(box.y - y) < 18*ratio && box.left < right + 6 && box.right > left - 6)) continue;
+      labels.push({ left:Math.min(x-10,left), right:Math.max(x+10,right), y, tile:government.tile });
+      ctx.lineWidth = 4*ratio; ctx.strokeStyle = '#0b1618ee'; ctx.strokeText(government.name, left, y - .5);
       ctx.fillStyle = '#f4e7c9'; ctx.fillText(government.name, left, y - .5);
     }
     const controlled = world.god?.controlled;
@@ -344,11 +358,12 @@ export class Atlas {
       this.#paint = time => {
         this.crowd.sync(world,time,this.reduced);
         paint.clearRect(0,0,width,height);
+        smoke(paint,this.reduced || world.viewing !== null ? 0 : time/1000);
         this.crowd.paint(paint,world,at,unit,ratio,following,this.reduced || world.viewing !== null ? 0 : time/1000,this.names);
       };
       this.#paint(now);
     }
-    if (focus !== null && (!show || !subject || subject.death)) {
+    if (focus !== null && (subject || !built.has(focus)) && (!show || !subject || subject.death)) {
       const [x, y] = at(focus);
       ctx.strokeStyle = subject ? '#fff5c9' : '#ffffff'; ctx.lineWidth = 2.5;
       ctx.beginPath(); ctx.arc(x, y, 10, 0, Math.PI * 2); ctx.stroke();
@@ -361,7 +376,13 @@ export class Atlas {
   describe(tile: number, world: Snapshot) {
     const terrain = ['Ocean', 'Coast', 'Plains', 'Forest', 'Highland'][this.#terrain?.[tile] ?? 0];
     const town = world.governments[world.claims[tile] - 1];
-    return [town?.name, terrain, (tile % world.size) + ', ' + Math.floor(tile / world.size),
+    const v=villageAt(world,tile);
+    const farm=v?.farms.find(f=>f.tile===tile);
+    const site=world.shelters.find(s=>s.tile===tile);
+    const detail=farm ? 'Field · '+CROP_STAGES[farm.growth] : site ? site.completed===null ?
+      ['Site','Foundation','Timber frame','Rafters'][site.wood]+' · '+site.wood+'/4 wood' :
+      v?.center===tile?'Founding house':'Cottage' : v?'Road':town?.name;
+    return [detail, terrain, (tile % world.size) + ', ' + Math.floor(tile / world.size),
       'Food ' + world.food.stock[tile], 'Water ' + world.water.stock[tile]].filter(Boolean).join(' · ');
   }
 

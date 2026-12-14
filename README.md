@@ -2,6 +2,14 @@
 
 Civilization Zero starts with a deterministic, headless survival engine. One hundred autonomous founders explore a seeded mainland and try to stay alive on an island of 128, 256 or 512 squares. Food and water are finite, needs accrue every simulated hour, and the engine accounts for every unit gained, transferred, consumed, stolen or lost. People form households, open small stalls, fall ill, fight over scarce supplies, choose leaders, hold the faiths they arrived with and invent new ones. There are no scripted events or hidden supplies.
 
+## Phase 5B · Living settlements
+
+The opening island runs for 78 simulated hours, then pauses on Day 4 at a busy village. **Worlds → Create island** starts on Day 1. Loading a save resumes at its saved hour.
+
+Use **Villages** to visit named settlements, see nearby people and food harvested, or jump to individual fields and building sites. Choose **Map** and tap a settlement name to visit it. Watch foundations become timber frames, rafters and finished cottages. Larger settlements raise a pennant and add a clock. The founding house links to homes and fields by roads.
+
+In God mode, choose **Plant field** and tap a green plus on the map. Use **Undo** to reverse an intervention. Wet plots ripen faster. Nearby adults harvest ripe fields and leave surplus food on the land. Crops pause in winter.
+
 ## Phase 5A · Living humans
 
 New worlds open at street level. Press **Play** to follow a named resident through a day. On the **People** layer, zoom in to see individual clothing, movement, food gathering, sharing, construction and rest. Name badges follow visible people and hide when crowded. Toggle **Names** to keep just the selected name. **Island view** returns to the map. Other layers keep their color keys and markers. The game respects reduced motion settings.
@@ -24,7 +32,7 @@ Use **Worlds → Create island** to choose a living population limit from 100 to
 
 Choose **Towns** for claimed land, tap unoccupied land to zoom and inspect local stocks, and use the **Fit island** crosshair to return to the island. The Weather button toggles decorative clouds, rain and snow. Seasonal terrain, elevation, paths and settlement claims come from the engine. Cosmetic weather never changes resources. The **Rain** intervention still affects real water stocks.
 
-Schema and rules 13 accept checkpoints from versions 10 through 13. Use a version 9 release for version 9 saves. The archive grows with population history and portable saves are limited to 16 MiB. Survival over many generations depends on the island and its people.
+Schema and rules 14 accept checkpoints from versions 10 through 14. Older worlds retain their original simulation history and begin growing settlements after the saved hour. Use a version 9 release for version 9 saves. The archive grows with population history and portable saves are limited to 16 MiB. Survival over many generations depends on the island and its people.
 
 ## Run it
 
@@ -69,4 +77,4 @@ The baseline gate is at least 60 founders alive at tick 720 per fixed seed. It i
 - `apps/cli`: headless generation, batch execution, JSON Lines and replay.
 - `apps/diagnostics`: a small Worker-backed browser view using the same engine.
 
-People are born women or men. They form households by consent, can take more than one partner if everyone agrees, build shelters, rescue their children with supplies, open and inherit stalls, fall ill, fight over supplies, discover toolmaking, medicine and fire, choose leaders, hold or invent faiths, split over a sign, and die of deprivation, wounds, illness, or old age. Each adult also writes a daily plan that nudges what they already want to do. The year turns through four seasons, the land regrows and tires, paths wear where people walk, settlements claim their surroundings, and wild herds wander and can be hunted. Births, discoveries, faiths and governments depend on local conditions and are not guaranteed. Islands come in three sizes (128, 256 or 512 squares wide). Deaths free population slots. IDs and ancestry persist in the archive. Stone, predators and fishing are not modelled yet. This version uses a new save schema and ruleset; retain the previous release to open its older checkpoints. No agriculture, states beyond a settlement leader, or AI narratives yet.
+People are born women or men. They form households by consent, can take more than one partner if everyone agrees, build shelters, rescue their children with supplies, open and inherit stalls, fall ill, fight over supplies, discover toolmaking, medicine and fire, choose leaders, hold or invent faiths, split over a sign, and die of deprivation, wounds, illness, or old age. Each adult also writes a daily plan that nudges what they already want to do. The year turns through four seasons, the land regrows and tires, paths wear where people walk, settlements claim their surroundings, and wild herds wander and can be hunted. Births, discoveries, faiths and governments depend on local conditions and are not guaranteed. Islands come in three sizes (128, 256 or 512 squares wide). Deaths free population slots. IDs and ancestry persist in the archive. Stone, predators and fishing are not modelled yet. States beyond settlement leaders and AI narratives remain future work.

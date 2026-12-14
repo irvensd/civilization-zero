@@ -1,8 +1,9 @@
+import type { Village } from './villages.ts';
 import type { GodCommand, GodState } from './authority.ts';
 import type { Social } from './personality.ts';
 import { mix32 } from './random.ts';
 
-export const VERSIONS = Object.freeze({ schema: 13, rules: 13, generator: 9, random: 1 });
+export const VERSIONS = Object.freeze({ schema: 14, rules: 14, generator: 9, random: 1 });
 export const HOURS_PER_DAY = 24;
 export const DAYS_PER_YEAR = 365;
 export const HOURS_PER_YEAR = HOURS_PER_DAY * DAYS_PER_YEAR;
@@ -84,11 +85,11 @@ export const CAUSES = ['hunger', 'thirst', 'multiple', 'old-age', 'violence', 'i
 export type Cause = (typeof CAUSES)[number];
 export type Action = 'consume' | 'gather' | 'move' | 'rest' | 'wait' | 'share' | 'collect-wood' | 'build'
   | 'attack' | 'trade' | 'steal' | 'stock' | 'withdraw';
-export type Reason = 'reserves' | 'exploration' | 'known-resource' | 'need' | 'fatigue' | 'idle' | 'help' | 'shelter' | 'family'
+export type Reason = 'reserves' | 'exploration' | 'known-resource' | 'need' | 'fatigue' | 'idle' | 'help' | 'shelter' | 'family' | 'village'
   | 'illness' | 'desperation' | 'revenge' | 'business' | 'sign';
 export type Outcome = 'applied' | 'unavailable';
 
-export interface WorldConfig { socialAfter: number; populationLimit: number; seed: number; size: 128 | 256 | 512; ruggedness: number; foodAbundance: number; waterDensity: number; replenishment: number }
+export interface WorldConfig { villagesAfter?: number; socialAfter: number; populationLimit: number; seed: number; size: 128 | 256 | 512; ruggedness: number; foodAbundance: number; waterDensity: number; replenishment: number }
 export interface Observation { tile: number; seen: number; visits: number; food: number; water: number; game: number; waterSource: boolean }
 export interface Intent { kind: Action; reason: Reason; score: number; tile: number; resource: Resource | null; target?: number }
 /** Partners consent to each other; how many they accept depends on their openness. */
@@ -134,6 +135,8 @@ export type EventFact =
   | { kind: 'resource-discovered' | 'resource-depleted'; agent: number; tile: number; resource: Resource }
   | { kind: 'death'; agent: number; tile: number; cause: Cause }
   | { kind: 'shared'; agent: number; tile: number; recipient: number; resource: Resource }
+  | { kind: 'village-growth'; tile: number; name: string; houses: number }
+  | { kind: 'harvest'; tile:number; name:string; food:number }
   | { kind: 'shelter-built'; agent: number; tile: number; builders: number[] }
   | { kind: 'family-formed'; agent: number; tile: number; partner: number }
   | { kind: 'birth'; agent: number; tile: number; parents: [number, number]; generation: number }
@@ -161,7 +164,7 @@ export interface Summary {
 export interface State {
   config: WorldConfig; tick: number; nextEvent: number; founderRandomState: number; grid: Grid; agents: Agent[];
   ledger: Ledger; shelters: Shelter[]; businesses: Business[]; tech: Tech[]; religions: Religion[]; governments: Government[]; tallies: Tallies;
-  god?: GodState; divine: DivineAct[]; signs: Sign[]; chronicle: WorldEvent[];
+  villages?: Village[]; god?: GodState; divine: DivineAct[]; signs: Sign[]; chronicle: WorldEvent[];
 }
 
 export function ageAt(agent: Pick<Agent, 'born' | 'initialAge'>, tick: number): number { return agent.initialAge + tick - agent.born; }

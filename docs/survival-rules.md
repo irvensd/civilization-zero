@@ -1,4 +1,4 @@
-# Survival, community and faith model: rules v13
+# Survival, community and faith model: rules v14
 
 ## Overview
 
@@ -56,3 +56,9 @@ Compare outcomes across seeds and parameters before interpreting trends. Circula
 - A settlement that chooses a leader also takes a name from a fixed list, seeded by its location and founding tick. The name is part of the canonical state, so it replays and reloads identically.
 - The engine keeps a full copy of the world every 50 hours on a small island, every 100 on a large one and every 200 on a huge one, keeping at most 40, 30 and 20 copies. Looking back to a past day rebuilds a read-only world from the nearest kept copy and replays forward; it never changes the live world, and the map dims so a past day cannot be mistaken for today. Looking back therefore lands on those kept moments, not on arbitrary hours.
 - A checkpoint stores the world at a committed tick, including settlements and their names, and is checksummed and versioned. Loading restores a paused world and accepts the current version and the version 10 migration described above. Saved worlds and their files are copies on the observer's own device, not a shared or authenticated archive, and the browser may evict them under storage pressure.
+
+## Living settlements
+
+After the first day each autonomous builder may start one home and help finish others. Every six hours, completed houses join a settlement within ten steps by land of another home and fourteen tiles of its center, or found a new homestead. Two houses form a hamlet, five a village and ten a town. These growth stages are independent of government. Roads connect homes and fields across dry ground and receive the travel benefit of a fully worn path.
+
+Outside winter, with replenishment enabled, nearby healthy adults establish up to one field per three homes, rounding up. Players may plant additional fields on free plains or coast within six land steps of a house and fourteen tiles of its settlement center. Fields pass through three growth steps every six hours with water or twelve without. On a subsequent shift a healthy autonomous adult within four land steps can harvest one ripe plot for up to six food with water or four without. Food goes into the worker's pack first, then the field up to fourteen. Harvested food counts as regrowth. The journal counts living people within seven tiles as nearby.

@@ -137,3 +137,29 @@
   .conditions{padding:2px 5px}
 }
 @media(max-height:500px) and (min-width:700px){#inspect{display:none}#life-tools{top:9px;right:175px}}
+
+.views button{font-size:12px}
+#villages .pair h3{margin:0}
+#villages .pair{margin-bottom:10px}
+#villages .pair small,#village-stage,#preview-note,.site-list{color:var(--muted);font-size:12px}
+#village-list{width:100%;font-size:16px;font-weight:700;color:#ffe4ac;padding:9px 11px;background:#223339;border:1px solid #fac87545}
+#village-stage{margin:8px 0 13px}
+.local-stats,.visit-row{display:flex;gap:6px;margin-bottom:12px}
+.local-stats span{flex:1;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:0 6px;padding:7px 0;border:1px solid var(--line);border-radius:10px;background:#9dcdee08;color:var(--muted);font-size:11px;text-align:center}
+.local-stats span svg{color:#f9c975;width:16px}
+.local-stats span b{color:#f6f3e6;font-size:19px}
+
+.local-stats span small{width:100%}
+.visit-row button{flex:1;padding:8px;background:#e9f8ff0a;border:1px solid var(--line)}
+#village-plant{color:#152e2a;background:#a5d8ac}
+#villages .visit-row{margin-bottom:19px}
+#scan-villages,#preview-note button{color:var(--gold);font-size:12px}
+.site-list{display:grid;gap:4px;overflow:auto;max-height:154px;scrollbar-width:thin}
+.site-list button{display:flex;justify-content:space-between;font-size:13px;padding:7px 10px;background:#b7eff709;border:1px solid #fcffff0b}
+.site-list button:hover,.visit-row button:hover{background:#e7bc692b}
+.site-list span{color:#f5cf85;font-size:12px}
+#preview-note{margin-top:12px}
+#preview-note button{display:inline-flex}
+.brush-options #radius{min-width:35px;flex:1}
+.brush-options{gap:5px}
+@media(max-width:380px){.views button{font-size:11px}.brush-options button{padding-inline:4px}}

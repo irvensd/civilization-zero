@@ -31,7 +31,7 @@ export function formGovernments(state: State, live: Agent[], sites: ReadonlyMap<
     const leader = [...adults].sort((a, b) => standing(b) - standing(a) || b.temper - a.temper || a.id - b.id)[0];
     const land = [...area].reduce((sum, tile) => sum + state.grid.food[tile], 0);
     const law: Law = land < residents.length * 2 ? 'provision' : 'shelter';
-    state.governments.push({ id: state.governments.length + 1, tile: site.tile, leader: leader.id, formed: tick, law, name: settlementName(state.config.seed, site.tile, tick) });
+    state.governments.push({ id: state.governments.length + 1, tile: site.tile, leader: leader.id, formed: tick, law, name: state.villages?.find(v=>v.houses.includes(site.tile))?.name ?? settlementName(state.config.seed, site.tile, tick) });
     governed.add(site.tile);
     // A settlement claims the land it lives from; claims are shown on the map and steady its residents' gathering.
     const claim = new Set([site.tile]);

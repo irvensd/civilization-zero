@@ -5,7 +5,7 @@ import type { Atlas, Layer } from './atlas.ts';
 import type { Request, Snapshot } from './protocol.ts';
 
 type Tab = 'powers' | 'terrain' | 'control' | 'world';
-type Target = Divine | 'teleport' | 'create' | 'walk';
+type Target = 'farm' | Divine | 'teleport' | 'create' | 'walk';
 type Gift = Extract<GodCommand, {type:'person'}>['action'];
 type Law = Extract<GodCommand, {type:'world'}>['action'];
 type Host = {
@@ -13,6 +13,7 @@ type Host = {
   world(): Snapshot | null;
   selected(): number | null;
   follow(id: number | null): void;
+  visit(tile:number): void;
   focus(): void;
   fit(): void;
   layer(value: Layer): void;
@@ -74,6 +75,7 @@ export function godTools(host: Host) {
   function clear() {
     stopWalk();
     target = brush = stroke = null;
+    if(atlas.planting) { atlas.planting=false; host.redraw(); }
     preview.getContext('2d')!.clearRect(0,0,preview.width,preview.height);
   }
   function render() {
@@ -103,7 +105,10 @@ export function godTools(host: Host) {
       b.disabled = locked || (!godMode && wait > 0);
     }
     for (const b of brushes) press(b, brush === b.dataset.brush);
-    press(button('pan-tool'), !brush);
+    press(button('pan-tool'), !brush && !target);
+    press(button('plant-field'),target==='farm');
+    button('village-plant').hidden=!godMode || world?.viewing!=null || !world?.villages.length;
+    button('village-plant').disabled=locked;
     for (const b of laws) {
       if (b.dataset.law === 'protection') press(b, !!world?.god?.protection);
       if (b.dataset.law === 'needs') press(b, !!world?.god?.needs);
@@ -128,6 +133,7 @@ export function godTools(host: Host) {
     button('walk').textContent = walking !== null ? 'Stop' : 'Walk to';
     let hint = '';
     if (walking !== null) hint = 'Walking · ' + atlas.route.length + ' hours left · Esc to stop';
+    else if (target === 'farm') hint=world?.villages.length?'Tap a green + to plant a field · Esc to stop':'Fields need a settlement first';
     else if (target === 'walk') hint = 'Tap a destination on connected land';
     else if (target) hint = target === 'create' ? 'Tap land to create a person' : target === 'teleport' ? 'Tap land to teleport ' + person?.name
       : 'Tap land to cast ' + target + (godMode ? ' · Tap again to repeat' : '');
@@ -160,6 +166,7 @@ export function godTools(host: Host) {
     const active = target !== tool;
     clear();
     if (active) target = tool;
+    atlas.planting=target==='farm';
     if (tool !== 'teleport' && tool !== 'walk') host.layer(target === 'rain' ? 'water' : target === 'bounty' || target === 'blight' ? 'food' : 'people');
     render();
   }
@@ -172,6 +179,12 @@ export function godTools(host: Host) {
   for (const b of tabs) b.onclick = () => openTab(b.dataset.tool as Tab);
   for (const b of powers) b.onclick = () => toggle(b.dataset.power as Divine);
   button('undo').onclick = () => { clear(); host.pause(); host.send({ command:'undo' }); };
+  button('plant-field').onclick = () => toggle('farm');
+  button('village-plant').onclick = () => {
+    host.visit(Number((get('village-list') as HTMLSelectElement).value));
+    tab='terrain'; atlas.editing=true; toggle('farm');
+    document.body.classList.remove('sheet');
+  };
   button('create').onclick = () => toggle('create');
   button('restore').onclick = () => send({type:'world',action:'heal'});
   for (const b of laws) b.onclick = () => send({type:'world',action:b.dataset.law as Law});
@@ -299,7 +312,8 @@ export function godTools(host: Host) {
       const tile = atlas.findTile(e);
       if (tile === null) { host.report('Choose a spot on land.',true); return true; }
       const action = target;
-      if (action === 'walk') {
+      if (action==='farm') send({type:'farm',tile});
+      else if (action === 'walk') {
         const a = chosen();
         if (!a || host.world()?.god?.controlled !== a.id) { clear(); render(); return true; }
         const path = atlas.walk(a.tile, tile);

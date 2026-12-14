@@ -1,3 +1,4 @@
+import { activeAfter, growVillages, villageWork } from './villages.ts';
 import { directIntent, intervene, readCommand } from './authority.ts';
 import type { GodCommand, Order } from './authority.ts';
 import { experience, socialDay } from './personality.ts';
@@ -380,6 +381,10 @@ export class Simulation {
       agent.fatigue = Math.min(MAX_DEBT, agent.fatigue + 6);
       observe(state, agent, tick, emit);
     }
+    // Residents can help on any number of projects, but start only one house of their own.
+    const starters = tick > activeAfter(state) ? new Set(state.shelters.map(s=>s.builders[0])) : null;
+    const plots = new Set(state.villages?.flatMap(v=>v.farms.map(f=>f.tile)));
+    const villageJobs = villageWork(state, this.#sites, tick);
     const market = marketIndex(state.businesses), owners = ownerIndex(state.businesses);
     for (const agent of viability) {
       if (state.god?.controlled === agent.id) {
@@ -387,10 +392,12 @@ export class Simulation {
         continue;
       }
       const options = [
-        ...socialOptions(state, agent, people, this.#sites, tick),
+        ...socialOptions(state, agent, people, this.#sites, tick, !starters?.has(agent.id) && !plots.has(agent.tile)),
         ...conflictOptions(state, agent, people, tick),
         ...businessOptions(state, agent, market, owners, tick),
       ];
+      const job = villageJobs.get(agent.id);
+      if (job) options.push(job);
       // A sick person mostly rests, but still eats, drinks or flees danger when it matters more.
       if (agent.sick) options.push({ kind: 'rest', reason: 'illness', score: 95 + agent.severity * 5, tile: agent.tile, resource: null });
       const home = agent.home === null ? undefined : state.governments.find(entry => entry.tile === agent.home);
@@ -404,7 +411,7 @@ export class Simulation {
       // A sign in the sky can be seen from afar, so walking to it may cross land nobody has visited yet.
       const marked = state.signs.some(mark => mark.tile === choice.tile && tick - mark.tick <= SIGN_MEMORY);
       const to = state.god?.controlled === agent.id ? choice.tile : firstStep(agent, choice.tile, config.size, tick,
-        marked ? cell => grid.terrain[cell] !== LAND.ocean : undefined);
+        marked || choice.reason === 'village' ? cell => grid.terrain[cell] !== LAND.ocean : undefined);
       const applied = to !== null && grid.terrain[to] !== LAND.ocean;
       if (applied) {
         const kind = grid.terrain[to];
@@ -510,6 +517,7 @@ export class Simulation {
     formGovernments(state, viability, this.#sites, tick, emit);
     discoverTechnologies(state, viability, this.#sites, tick, emit);
     spreadFaiths(state, viability, this.#sites, tick, emit);
+    growVillages(state,viability,tick,emit,this.#recharge.food);
     if (died) this.#living = viability.filter(a => !a.death);
     for (let i = beforeBirths; i < agents.length; i++) this.#living.push(agents[i]);
     state.tick = tick;
@@ -652,7 +660,7 @@ export class Simulation {
     if (!agent.wood || !grid.terrain[tile] || tileDistance(agent.tile, tile, config.size) > 1) return false;
     let site = this.#sites.get(tile);
     if (!site) {
-      if (agent.tile !== tile) return false;
+      if (agent.tile !== tile || this.#state.villages?.some(v=>v.farms.some(f=>f.tile===tile))) return false;
       site = { tile, wood: 0, builders: [], completed: null };
       this.#sites.set(tile, site);
       shelters.push(site);
