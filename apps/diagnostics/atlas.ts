@@ -1,11 +1,11 @@
 import { bondColor } from './relationships.ts';
-import { landscape, dwelling } from './landscape.ts';
+import { landscape } from './terrain.ts';
+import { dwelling } from './landscape.ts';
 import type { Snapshot } from './protocol.ts';
 
 export type Layer = 'people' | 'bonds' | 'lands' | 'generations' | 'faiths' | 'food' | 'water';
-export type Zoom = 'whole' | 'close' | 'closer';
-/** How many tiles across the map is shown at each zoom. */
-export const zoomArea = (size: number, zoom: Zoom) => zoom === 'whole' ? size : zoom === 'close' ? Math.ceil(size / 3) : Math.ceil(size / 6);
+export type Zoom = 'whole' | 'near' | 'close' | 'closer' | 'detail';
+export const zooms: Zoom[] = ['whole','near','close','closer','detail'];
 export const generationColors = ['#ffc65b', '#7efeff', '#fca3fc', '#e4fc7e', '#ff907e'];
 const faithColors = ['#f4a3a3', '#a3c9f4', '#b7e6a1', '#e7c3f4', '#f4d9a3', '#9fe6d6', '#f49fc4', '#c9c9f4', '#e6b08a', '#a1d4f4'];
 
@@ -17,15 +17,59 @@ export class Atlas {
   #season = '';
   #left = 0;
   #top = 0;
-  #visible = 0;
+  #visible = 0; // viewport width in world tiles, including the ocean margin
   #size = 0;
+  #center: [number,number] | null = null;
+  #bounds = [0,0,0,0];
 
-  constructor(readonly canvas: HTMLCanvasElement) { this.#ctx = canvas.getContext('2d')!; }
+  reset() { this.#center = null; }
+  point(x:number, y:number): [number,number] {
+    const box = this.canvas.getBoundingClientRect(), unit = box.width / this.#visible;
+    return [(x-box.left)/unit + this.#left, (y-box.top)/unit + this.#top];
+  }
+  center(x:number, y:number) {
+    this.#center = [Math.max(0, Math.min(this.#size, x)), Math.max(0, Math.min(this.#size, y))];
+  }
+  pan(dx:number, dy:number) {
+    const box = this.canvas.getBoundingClientRect();
+    const [x,y] = this.point(box.left + box.width/2-dx, box.top + box.height/2-dy);
+    this.center(x,y);
+  }
+
+  readonly canvas: HTMLCanvasElement;
+  constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas;
+    this.#ctx = canvas.getContext('2d')!;
+  }
+
+  locator(canvas: HTMLCanvasElement) {
+    if (!this.#visible) return;
+    const ctx = canvas.getContext('2d')!;
+    const k = canvas.width / this.#size;
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    ctx.drawImage(this.#land,0,0,canvas.width,canvas.height);
+    ctx.beginPath();
+    ctx.rect(this.#left*k, this.#top*k, this.#visible*k, this.#visible*k*this.canvas.height/this.canvas.width);
+    ctx.strokeStyle = '#fff1ae';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.rect(0,0,canvas.width,canvas.height);
+    ctx.fillStyle = '#03132569';
+    ctx.fill('evenodd');
+  }
 
   draw(world: Snapshot, layer: Layer, following: number | null, place: number | null, trails: ReadonlyMap<number, number[]> = new Map(), zoom: Zoom = 'close') {
     const size = world.size;
     if (world.terrain && world.terrain !== this.#terrain) {
       this.#terrain = world.terrain;
+      this.reset();
+      let left=size, top=size, right=0, bottom=0;
+      for (const [i,land] of world.terrain.entries()) {
+        if (!land) continue;
+        const x=i%size, y=Math.floor(i/size);
+        left=Math.min(left,x);right=Math.max(right,x+1);top=Math.min(top,y);bottom=Math.max(bottom,y+1);
+      }
+      this.#bounds = [left,top,right,bottom];
       this.#elevation = world.elevation;
       this.#season = '';
     }
@@ -34,32 +78,47 @@ export class Atlas {
       landscape(this.#land, this.#terrain, this.#elevation, size, world.summary.season);
     }
     const subject = following === null ? undefined : world.people[following - 1];
-    // Zooming keeps the followed person or news spot in the middle; otherwise the island's middle.
     const focus = subject?.tile ?? place;
-    const area = Math.min(size, zoomArea(size, zoom));
-    const anchor = area >= size ? null : focus ?? size / 2 * (size + 1);
+    const box = this.canvas.getBoundingClientRect();
+    if (!box.width || !box.height) return;
+    const ratio = Math.min(2,Math.max(1.35,devicePixelRatio));
+    const width = Math.round(box.width*ratio), height = Math.round(box.height*ratio);
+    if (this.canvas.width !== width || this.canvas.height !== height) {
+      this.canvas.width = width; this.canvas.height = height;
+    }
+    const [left,top,right,bottom] = this.#bounds;
+    const mobile = innerWidth < 700;
+    const inset = mobile ? 0 : 56*ratio;
+    const bottomPad = (innerWidth < 700 ? 125 : innerHeight <= 625 ? 78 : innerHeight <= 800 ? 122 : 145)*ratio;
+    const topPad = (innerWidth < 700 ? 125 : innerHeight <= 625 ? 14 : 35)*ratio;
+    const fit = Math.min((width-inset-34*ratio)/(right-left), Math.max(height*.38,height-bottomPad-topPad)/(bottom-top));
+    const unit = fit * (1<<zooms.indexOf(zoom));
+    const anchor = zoom === 'whole' ? null : focus;
+    const [cx,cy] = anchor !== null ? [anchor%size+.5, Math.floor(anchor/size)+.5] :
+      this.#center ?? [(left+right)/2,(top+bottom)/2];
+    this.#left = cx - (width + (zoom==='whole'?inset:0))/2/unit;
+    this.#top = cy - (height + (zoom==='whole'?topPad-bottomPad:0))/2/unit;
     this.#size = size;
-    this.#visible = area;
-    this.#left = anchor === null ? 0 : Math.max(0, Math.min(size - area, anchor % size - Math.floor(area / 2)));
-    this.#top = anchor === null ? 0 : Math.max(0, Math.min(size - area, Math.floor(anchor / size) - Math.floor(area / 2)));
-    const { width, height } = this.canvas;
-    const unit = width / area, ctx = this.#ctx;
+    this.#visible = width/unit;
+    const x0 = Math.max(0,Math.floor(this.#left)), y0 = Math.max(0,Math.floor(this.#top));
+    const x1 = Math.min(size,Math.ceil(this.#left+width/unit)), y1 = Math.min(size,Math.ceil(this.#top+height/unit));
+    const ctx = this.#ctx;
+    ctx.clearRect(0,0,width,height);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'medium';
-    const step = this.#land.width / size;
-    ctx.drawImage(this.#land, this.#left * step, this.#top * step, area * step, area * step, 0, 0, width, height);
+    ctx.drawImage(this.#land, -this.#left*unit, -this.#top*unit, size*unit, size*unit);
     const at = (tile: number) => [(tile % size - this.#left + .5) * unit, (Math.floor(tile / size) - this.#top + .5) * unit] as const;
     const field = layer === 'food' ? world.food : world.water;
-    if (layer === 'food' || layer === 'water' || (layer === 'people' && unit >= 8)) for (let y = this.#top; y < this.#top + area; y++) for (let x = this.#left; x < this.#left + area; x++) {
+    if (layer === 'food' || layer === 'water' || (layer === 'people' && unit >= 14)) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
       const tile = y * size + x, cap = field.capacity[tile];
       if (!cap) continue;
       const stock = field.stock[tile], left = (x - this.#left) * unit, top = (y - this.#top) * unit;
       ctx.fillStyle = layer === 'people' ? '#61dcf5' : stock === 0 ? '#ff674d' : stock * 3 <= cap ? '#ffaf6a' : layer === 'food' ? '#9ddd7f' : '#64deee';
-      const inset = layer === 'people' ? unit / 4 : Math.min(1, unit / 5);
+      const inset = layer === 'people' ? unit * .39 : Math.min(1, unit / 5);
       ctx.fillRect(left + inset, top + inset, unit - inset * 2, unit - inset * 2);
     }
     if (layer === 'lands') {
-      for (let y = this.#top; y < this.#top + area; y++) for (let x = this.#left; x < this.#left + area; x++) {
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
         const tile = y * size + x, id = world.claims[tile];
         if (!id) continue;
         const color = 'hsl(' + (id * 137 % 360) + ' 85% 70%)';
@@ -83,7 +142,7 @@ export class Atlas {
       ctx.beginPath(); ctx.moveTo(x - 4, y - 4); ctx.lineTo(x + 4, y + 4); ctx.moveTo(x + 4, y - 4); ctx.lineTo(x - 4, y + 4); ctx.stroke();
     }
     for (const [tile] of world.soil) {
-      if (tile < this.#top * size || tile >= (this.#top + area) * size) continue;
+      if (tile < y0 * size || tile >= y1 * size) continue;
       const [x, y] = at(tile);
       ctx.fillStyle = '#9a7b4226'; ctx.fillRect(x - unit / 2, y - unit / 2, unit, unit);
     }
@@ -94,13 +153,13 @@ export class Atlas {
       ctx.fillStyle = wear >= 3 ? '#d8b47866' : wear === 2 ? '#c8a56a4a' : '#c8a56a2a';
       ctx.fillRect(x - spread / 2, y - spread / 2, spread, spread);
     }
-    if (unit >= 8 && layer === 'people') for (const [tile] of world.game) {
+    if (unit >= 14 && layer === 'people') for (const [tile] of world.game) {
       const [x, y] = at(tile);
       circle(x + unit / 3, y - unit / 3, Math.max(1.2, unit / 7), '#93e08a');
     }
     const hour = world.summary.hour, night = hour >= 20 || hour < 5;
     if (night || hour < 7 || hour >= 18) {
-      ctx.fillStyle = night ? '#0a143049' : '#ffab5a1a'; ctx.fillRect(0, 0, width, height);
+      ctx.fillStyle = night ? '#101f420f' : '#ffab5a1a'; ctx.fillRect(0, 0, width, height);
     }
     const towns = new Set(world.governments.map(g => g.tile));
     for (const site of world.shelters) {
@@ -131,8 +190,8 @@ export class Atlas {
       const [x, y] = at(person.tile);
       const fill = layer === 'generations' ? generationColors[(person.generation - 1) % generationColors.length] : layer === 'faiths'
         ? (person.religion === null ? '#8f9a92' : faithColors[(person.religion - 1) % faithColors.length])
-        : person.sick ? '#c9f27f' : layer === 'people' ? '#ffc67a' : '#fff0d2';
-      const r = layer === 'lands' ? 1.5 : anchor === null ? 3 : 4.5;
+        : person.sick ? '#c9f27f' : layer === 'people' ? '#ffda73' : '#fff0d2';
+      const r = layer === 'lands' ? 1.5 : zoom === 'whole' ? Math.max(2.6, Math.min(4.5,unit*.73)) : 5;
       circle(x, y, r + 1.4, '#192125'); circle(x, y, r, fill);
     }
     if (layer === 'bonds' && subject) {
@@ -174,14 +233,6 @@ export class Atlas {
       ctx.beginPath(); ctx.arc(x, y, 10, 0, Math.PI * 2); ctx.stroke();
       if (subject?.death) circle(x, y, 3.5, '#c0ada9');
     }
-    ctx.strokeStyle = '#cce8d21c';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let p = 16; p < size; p += 16) {
-      if (p > this.#left && p < this.#left + area) { const x = (p - this.#left) * unit + .5; ctx.moveTo(x, 0); ctx.lineTo(x, height); }
-      if (p > this.#top && p < this.#top + area) { const y = (p - this.#top) * unit + .5; ctx.moveTo(0, y); ctx.lineTo(width, y); }
-    }
-    ctx.stroke();
     // Looking back through the log dims the whole map, so a past day never reads as today.
     if (world.viewing !== null) { ctx.fillStyle = '#2a1a3a55'; ctx.fillRect(0, 0, width, height); }
   }

@@ -1,9 +1,12 @@
+/// <reference types="vite/client" />
+import credits from './credits.txt?raw';
+import { cover, decorate, icon } from './art.ts';
 import { profile, strongest } from './relationships.ts';
 import { sky } from './landscape.ts';
 import { ageAt, HOURS_PER_DAY, HOURS_PER_YEAR } from '../../packages/sim-core/model.ts';
 import type { WorldEvent } from '../../packages/sim-core/model.ts';
 import type { Divine } from '../../packages/sim-core/model.ts';
-import { Atlas, zoomArea, generationColors } from './atlas.ts';
+import { Atlas, zooms, generationColors } from './atlas.ts';
 import type { Layer, Zoom } from './atlas.ts';
 import type { PersonView, Reply, Request, Snapshot } from './protocol.ts';
 import { browserStorage } from './storage.ts';
@@ -11,6 +14,8 @@ import { dispatch, lifeStory } from './narrative.ts';
 import { Trends, TREND_COLORS, TREND_KEYS, TREND_LABELS } from './trends.ts';
 
 function get<T extends HTMLElement = HTMLElement>(id: string): T { return document.getElementById(id) as T; }
+decorate();
+get('credits').textContent = credits;
 const atlas = new Atlas(get<HTMLCanvasElement>('map'));
 const status = get('status');
 const seed = get<HTMLInputElement>('seed');
@@ -38,7 +43,6 @@ const dispatchText = get('dispatch');
 const storyProse = get('story-prose');
 const trendsKey = get('trends-key');
 const trendsNote = get('trends-note');
-const zoomButtons = [...document.querySelectorAll<HTMLButtonElement>('button[data-zoom]')];
 const trends = new Trends(get<HTMLCanvasElement>('trends'));
 const trails = new Map<number, number[]>();
 const rewindSlider = get<HTMLInputElement>('rewind');
@@ -61,6 +65,8 @@ const legends = {
   food: 'Green: food available · Orange: running low · Red: empty · Pale dots: people',
   water: 'Blue: water available · Orange: running low · Red: empty · Pale dots: people',
 };
+let speed = 1;
+let notice: ReturnType<typeof setTimeout>;
 let world: Snapshot | null = null;
 let layer: Layer = 'people';
 let zoom: Zoom = 'whole';
@@ -80,16 +86,24 @@ function controls() {
   reset.disabled = seed.disabled = size.disabled = population.disabled = locked;
   for (const button of [...buttons, verify]) button.disabled = locked || !world || viewingPast;
   // Signs stay clickable while the world plays; choosing one pauses it.
-  for (const button of powerButtons) button.disabled = busy || !world || viewingPast;
+  for (const button of powerButtons) button.disabled = (busy && !playing) || !world || viewingPast || world.summary.nextSign > world.summary.tick;
   play.disabled = viewingPast || !world?.summary.living || (busy && !playing);
-  play.textContent = !world ? 'Making the island…' : playing ? '❚❚ Pause' : '▶ Play';
+  const action = playing ? 'Pause' : 'Play';
+  if (play.dataset.mode !== action) {
+    play.dataset.mode = action;
+    play.replaceChildren(icon(action));
+    play.title = action + ' (Space)';
+    play.setAttribute('aria-label',action);
+  }
+  const phase = viewingPast ? 'History' : playing ? 'Playing' : busy ? 'Working' : 'Paused';
+  get('state-name').textContent = phase;
+  get('state').classList.toggle('live', playing);
   const history = world?.history ?? [];
   backNow.disabled = !world || !viewingPast;
   rewindSlider.disabled = !world || history.length === 0;
   saveButton.disabled = !world || locked || viewingPast;
   exportButton.disabled = !world || viewingPast;
   importButton.disabled = locked;
-  for (const button of zoomButtons) button.disabled = !world;
 }
 /** The tick the live world is actually at. */
 function liveNow(world: Snapshot): number { return world.liveTick ?? world.summary.tick; }
@@ -98,6 +112,9 @@ function viewingNow(world: Snapshot): number { return world.viewing ?? liveNow(w
 function report(text: string, error = false) {
   if (status.textContent !== text) status.textContent = text;
   status.classList.toggle('error', error);
+  clearTimeout(notice);
+  status.hidden = /^(Ready|Paused|Playing|Pausing)/.test(text);
+  if (!text.endsWith('…')) notice = setTimeout(() => { status.hidden = true; }, error ? 5800 : 3100);
 }
 function request(message: Request, label?: string) {
   if (busy) return;
@@ -113,7 +130,7 @@ function stop(text?: string) {
   controls();
 }
 function playStep() {
-  if (playing && !busy) request({ command: 'advance', ticks: 3 });
+  if (playing && !busy) request({ command: 'advance', ticks: 3 * speed });
 }
 function redraw() {
   if (!world) return;
@@ -126,17 +143,20 @@ function redraw() {
     get<HTMLButtonElement>('rival').disabled = !strongest(world.people, -1);
   }
   atlas.draw(world, layer, following, place, trails, zoom);
+  get('locate').hidden = zoom === 'whole';
+  if (zoom !== 'whole') atlas.locator(get<HTMLCanvasElement>('mini'));
   overview.disabled = following === null && place === null && zoom === 'whole';
-  const area = zoomArea(world.size, zoom);
-  get('marker').textContent = following !== null ? `FOLLOWING PERSON ${following}`
-    : place !== null ? 'SELECTED LAND' : area >= world.size ? `${world.size} × ${world.size} SQUARES` : `${area} × ${area} OF ${world.size}`;
+  get<HTMLButtonElement>('zoom-in').disabled = zoom === 'detail';
+  get<HTMLButtonElement>('zoom-out').disabled = zoom === 'whole';
+  get('inspect').hidden = following === null && place === null;
+  get('marker').textContent = following !== null ? 'Person ' + following : 'Land';
   const tile = (following === null ? undefined : world.people[following - 1]?.tile) ?? place;
   get('tile-info').textContent = tile === null ? 'Tap land to explore' : atlas.describe(tile, world);
   get('map-legend').textContent = legends[layer];
 }
 function setZoom(next: Zoom) {
   zoom = next;
-  for (const item of zoomButtons) item.setAttribute('aria-pressed', String(item.dataset.zoom === next));
+  if (zoom === 'whole') atlas.reset();
   redraw();
 }
 function setLayer(next: Layer) {
@@ -150,6 +170,7 @@ function setLayer(next: Layer) {
 function follow(id: number | null) {
   if (id !== null && !world?.people[id - 1]) return;
   following = id;
+  atlas.reset();
   place = null;
   picker.value = id === null ? '' : String(id);
   familyKey = '';
@@ -276,7 +297,7 @@ function headline(event: WorldEvent) {
   }
 }
 function renderNews(force = false) {
-  const items = world?.[news] ?? [];
+  const items = world?.viewing != null ? world.chronicle.filter(e => news === 'latest' || !e.kind.startsWith('resource-')).slice(-30) : world?.[news] ?? [];
   const key = `${news}:${items.map(e => e.seq).join(',')}`;
   if (!force && (key === listKey || events.contains(document.activeElement))) return;
   listKey = key;
@@ -291,7 +312,7 @@ function renderNews(force = false) {
     button.addEventListener('click', () => {
       following = null; picker.value = ''; place = event.tile;
       redraw(); renderPerson();
-      atlas.canvas.scrollIntoView({ block: 'nearest' });
+      setZoom('close'); hideMobile();
       overview.focus({ preventScroll: true });
     });
   }
@@ -309,7 +330,7 @@ function roster(target: HTMLElement, rows: [number, string, string][], empty: st
     button.type = 'button'; when.textContent = date; button.append(when, text); row.append(button); target.append(row);
     button.addEventListener('click', () => {
       follow(id);
-      get('follow-title').scrollIntoView({ block: 'nearest' });
+      page('characters');
     });
   }
 }
@@ -335,8 +356,11 @@ function renderPeople() {
 }
 function renderDivine() {
   for (const button of powerButtons) button.setAttribute('aria-pressed', String(button.dataset.power === armed));
+  divineStatus.hidden = !armed;
   if (!world) { divineStatus.textContent = 'Choose a sign, then tap the map.'; return; }
   const wait = world.summary.nextSign - world.summary.tick;
+  const ribbon = document.querySelector<HTMLButtonElement>('.ribbon')!;
+  ribbon.textContent = wait > 0 ? 'Ready in ' + Math.ceil(wait / HOURS_PER_DAY) + 'd' : 'Divine powers';
   divineStatus.textContent = armed !== null ? `Tap the map to place ${armed === 'omen' ? 'a sign' : armed}.`
     : wait > 0 ? `The island is quiet for ${Math.ceil(wait / HOURS_PER_DAY)} more ${Math.ceil(wait / HOURS_PER_DAY) === 1 ? 'day' : 'days'}.`
     : 'Choose a sign, then tap the map.';
@@ -403,6 +427,16 @@ function renderTrends() {
 function update(snapshot: Snapshot) {
   if (snapshot.terrain) {
     following = place = null;
+    zoom = 'whole';
+    layer = 'people';
+    for (const btn of layerButtons) btn.setAttribute('aria-pressed',String(btn.dataset.layer === layer));
+    page('summary',false);
+    hideMobile();
+    get<HTMLDialogElement>('worlds').close();
+    cover(get<HTMLCanvasElement>('cover'), snapshot.seed);
+    get('world-id').textContent = 'ISLAND  /  ' + String(snapshot.seed).padStart(3,'0');
+    const names = ['Windhaven','Valoria','Eldermere','Silverfen','Aurelia','Greenfall','Solstice','Ashen Bay','Evermist','Ithara'];
+    get('island-name').textContent = get('short-title').textContent = names[snapshot.seed % names.length];
     armed = null;
     trails.clear();
     trends.reset();
@@ -414,7 +448,8 @@ function update(snapshot: Snapshot) {
     picker.length = 1; optionsCount = 0;
     familyKey = '';
   }
-  if (world?.viewing !== snapshot.viewing) trails.clear();
+  if (world?.viewing !== snapshot.viewing) { trails.clear(); listKey=''; }
+  if (snapshot.viewing !== null) armed=null;
   if (following !== null && !snapshot.people[following - 1]) following = null;
   world = snapshot;
   renderSky(snapshot);
@@ -443,7 +478,7 @@ function update(snapshot: Snapshot) {
   rewindLabel.textContent = shown >= live ? 'now' : `day ${Math.floor(shown / HOURS_PER_DAY) + 1} of day ${Math.floor(live / HOURS_PER_DAY) + 1} · looking back`;
   for (const key of ['living', 'deaths', 'births', 'shelters', 'sick', 'supplied', 'businesses', 'fights', 'females', 'males', 'technologies', 'governments', 'religions', 'believers', 'game', 'generation', 'tick'] as const) get(key).textContent = String(summary[key]);
   get('season').textContent = summary.season.charAt(0).toUpperCase() + summary.season.slice(1);
-  get('map-caption').textContent = 'MAP ' + world.seed + ' · ' + summary.season.toUpperCase() + ' / Y' + summary.year;
+  journal(snapshot);
   get('vitals').textContent = summary.living + ' / ' + summary.populationLimit + ' alive · ' + summary.births + ' births · ' + summary.deaths + ' deaths';
   if (snapshot.terrain) { population.value = String(summary.populationLimit); size.value = String(snapshot.size); seed.value = String(snapshot.seed); }
   get('date').textContent = `${summary.season.charAt(0).toUpperCase() + summary.season.slice(1)}, year ${summary.year}, day ${summary.day}, ${String(summary.hour).padStart(2, '0')}:00`;
@@ -479,6 +514,7 @@ function update(snapshot: Snapshot) {
 worker.onmessage = ({ data }: MessageEvent<Reply>) => {
   busy = false;
   if (data.type === 'error') {
+    closeDialogs();
     if (data.restart) world = null;
     stop(); report(data.message, true); refreshSaved(); return;
   }
@@ -487,6 +523,7 @@ worker.onmessage = ({ data }: MessageEvent<Reply>) => {
     controls(); return;
   }
   if (data.type === 'saved') {
+    status.hidden = true;
     const asFile = pendingSave === 'download';
     pendingSave = null;
     if (asFile) {
@@ -500,7 +537,7 @@ worker.onmessage = ({ data }: MessageEvent<Reply>) => {
   if (pendingSign) { report(pendingSign); pendingSign = null; controls(); return; }
   if (data.viewing !== null) { report(`Looking back at day ${Math.floor(data.viewing / HOURS_PER_DAY) + 1}. Press Return to now.`); controls(); return; }
   if (playing) {
-    report('Playing · about one day per second.'); controls(); timer = setTimeout(playStep, 120);
+    report('Playing'); controls(); timer = setTimeout(playStep, 120);
   } else { report(data.summary.tick ? 'Paused. Press Play to keep going.' : 'Ready. Press Play to start.'); controls(); }
 };
 
@@ -560,6 +597,7 @@ async function refreshSaved() {
 }
 
 play.addEventListener('click', () => {
+  if (armed) { armed = null; renderDivine(); }
   if (playing) { stop(busy ? 'Pausing…' : 'Paused. Press Play to keep going.'); return; }
   playing = true; report('Playing…'); controls(); playStep();
 });
@@ -617,10 +655,10 @@ for (const side of [1, -1] as const) {
     if (id !== null) { follow(id); setZoom('closer'); }
   };
 }
-get('read-profile').onclick = () => get('follow-title').scrollIntoView({block: 'start'});
+get('read-profile').onclick = () => page('characters');
 get('see-bonds').onclick = () => {
   setLayer('bonds'); setZoom('closer');
-  get('map-title').scrollIntoView({block: 'start'});
+  hideMobile();
 };
 picker.addEventListener('change', () => follow(picker.value ? Number(picker.value) : null));
 overview.addEventListener('click', () => { follow(null); setZoom('whole'); });
@@ -634,10 +672,12 @@ weather.addEventListener('click', () => {
 function renderSky(snapshot: Snapshot) {
   const condition = sky(snapshot.seed, snapshot.summary);
   get('sky').className = condition.toLowerCase();
-  weather.textContent = get('sky').hidden ? 'Weather off' : 'Weather · ' + condition;
+  get('weather-name').textContent = get('sky').hidden ? 'Weather off' : condition === 'Clouds' ? 'Cloudy' : condition;
 }
 atlas.canvas.addEventListener('click', event => {
   if (!world) return;
+  if (busy && armed) return;
+  if (dragged) { dragged = false; return; }
   if (armed !== null) {
     const tile = atlas.findTile(event);
     if (tile === null) { report('That is water. Place the sign on land.', true); return; }
@@ -647,14 +687,14 @@ atlas.canvas.addEventListener('click', event => {
     return;
   }
   const id = atlas.findPerson(event, world);
-  if (id !== null) { follow(id); get('follow-title').scrollIntoView({ block: 'nearest' }); return; }
+  if (id !== null) { follow(id); if (zoom === 'whole') setZoom('close'); page('characters'); return; }
   const tile = atlas.findTile(event);
   if (tile === null) return;
   follow(null); place = tile;
   setZoom(zoom === 'whole' ? 'close' : zoom);
 });
 for (const button of powerButtons) button.addEventListener('click', () => {
-  if (playing) stop('Paused for a sign.');
+  if (playing) stop('Paused for a sign.'); hideMobile();
   const power = button.dataset.power as Divine;
   armed = armed === power ? null : power;
   if (armed === 'rain') setLayer('water');
@@ -663,7 +703,6 @@ for (const button of powerButtons) button.addEventListener('click', () => {
   renderDivine();
 });
 for (const button of layerButtons) button.addEventListener('click', () => setLayer(button.dataset.layer as Layer));
-for (const button of zoomButtons) button.addEventListener('click', () => setZoom(button.dataset.zoom as Zoom));
 for (const button of newsButtons) button.addEventListener('click', () => {
   news = button.dataset.news as typeof news;
   for (const item of newsButtons) item.setAttribute('aria-pressed', String(item === button));
@@ -671,3 +710,181 @@ for (const button of newsButtons) button.addEventListener('click', () => {
 });
 storyDay.addEventListener('input', () => { storyDay.dataset.touched = 'yes'; renderStory(); });
 request({ command: 'new', populationLimit: population.valueAsNumber, seed: seed.valueAsNumber, size: Number(size.value) }, 'Making the island…');
+
+const phone = matchMedia('(max-width: 940px)');
+function hideMobile() { document.body.classList.remove('sheet'); }
+function toggleJournal(open:boolean) {
+  document.body.classList.toggle('collapsed',!open);
+  get('panel-toggle').replaceChildren(icon(open ? 'PanelRightClose' : 'PanelRightOpen'));
+  get('panel-toggle').setAttribute('aria-expanded',String(open));
+}
+function page(id:string, open=true) {
+  for (const item of document.querySelectorAll<HTMLElement>('.page')) item.hidden = item.id !== id;
+  for (const button of document.querySelectorAll<HTMLElement>('[data-view]')) button.setAttribute('aria-pressed',String(button.dataset.view===id));
+  if (open) {
+    toggleJournal(true);
+    if (phone.matches) document.body.classList.add('sheet');
+  }
+  document.querySelector('.pages')!.scrollTop = 0;
+}
+for (const link of document.querySelectorAll<HTMLButtonElement>('[data-view],[data-page]')) {
+  link.onclick=()=>page(link.dataset.view ?? link.dataset.page!);
+}
+get('mobile-panel').onclick=()=>document.body.classList.add('sheet');
+get('fold').onclick=hideMobile;
+get('panel-toggle').onclick=()=>toggleJournal(document.body.classList.contains('collapsed'));
+get('clear').onclick=()=>follow(null);
+phone.onchange=()=>{ toggleJournal(true); hideMobile(); };
+function closeDialogs() {
+  for (const el of document.querySelectorAll<HTMLDialogElement>('dialog[open]')) el.close();
+}
+for (const button of document.querySelectorAll<HTMLElement>('[data-open]')) {
+  button.onclick=()=>{
+    const id=button.dataset.open!;
+    if (playing && id !== 'stats') stop('Paused.');
+    if (armed && id !== 'help') { armed=null;renderDivine(); }
+    get<HTMLDialogElement>(id).showModal();
+  };
+}
+for (const dialog of document.querySelectorAll('dialog')) {
+  dialog.querySelector<HTMLElement>('[data-close]')!.onclick=()=>dialog.close();
+  dialog.onclick=e=>{if (e.target===dialog) dialog.close();};
+}
+for (const button of [...buttons,verify,backNow]) button.addEventListener('click',closeDialogs);
+rewindSlider.addEventListener('change',closeDialogs);
+for (const button of document.querySelectorAll<HTMLElement>('[data-speed]')) {
+  button.onclick=()=>{
+    speed=Number(button.dataset.speed);
+    for (const option of document.querySelectorAll('[data-speed]')) option.setAttribute('aria-pressed',String(option===button));
+  };
+}
+for (const button of document.querySelectorAll<HTMLButtonElement>('[data-resource]')) {
+  button.onclick=()=>{setLayer(button.dataset.resource as Layer);hideMobile();};
+}
+if (!document.fullscreenEnabled) get('expand').hidden=true;
+get('expand').onclick=async()=>{
+  if (document.fullscreenElement) await document.exitFullscreen();
+  else await document.documentElement.requestFullscreen();
+};
+document.onfullscreenchange=()=>{
+  const active=!!document.fullscreenElement;
+  get('expand').replaceChildren(icon(active?'Minimize':'Maximize'));
+  get('expand').title=active?'Exit full screen':'Full screen';
+};
+
+function journal(snapshot: Snapshot) {
+  const {summary:s}=snapshot;
+  get('year-day').textContent='Year '+s.year+' · Day '+s.day;
+  get('time-of-day').textContent=get('season').textContent+' · '+String(s.hour).padStart(2,'0')+':00';
+  const dayIcon = get('day-icon');
+  if (dayIcon.dataset.season!==s.season) {
+    dayIcon.dataset.season=s.season;
+    dayIcon.replaceChildren(icon(s.season==='winter'?'Snowflake':s.season==='autumn'?'Leaf':s.season==='spring'?'Sprout':'Sun'));
+  }
+  get('mobile-living').textContent=s.living+' alive';
+  get('map-caption').textContent=snapshot.size+' × '+snapshot.size;
+  get('capacity').textContent='/ '+s.populationLimit;
+  get('generation-label').textContent='Gen. '+s.generation;
+  for(const label of document.querySelectorAll<HTMLElement>('[data-copy]')) label.textContent=get(label.dataset.copy!).textContent;
+  for (const resource of ['food','water'] as const) {
+    const total=s.onLand[resource], cap=snapshot[resource].capacity.reduce((sum,n)=>sum+n,0);
+    get(resource+'-count').textContent=total.toLocaleString('en-US');
+    get(resource+'-bar').style.width=(cap?100*total/cap:0)+'%';
+    get(resource+'-count').parentElement!.title=total+' of '+cap+' on land. Show '+resource+' layer';
+  }
+  const recent=get('recent');
+  const stories = snapshot.viewing !== null ? snapshot.chronicle :
+    snapshot.milestones.length ? snapshot.milestones : snapshot.latest.length ? snapshot.latest : snapshot.chronicle;
+  const key=String(stories.at(-1)?.seq ?? 0);
+  if (recent.dataset.key===key && !snapshot.terrain) return;
+  recent.dataset.key=key;
+  recent.replaceChildren();
+  for (const event of stories.slice(-4).reverse()) {
+    const row=document.createElement('li'), text=document.createElement('button'), date=document.createElement('small');
+    date.textContent='Day '+(1+Math.floor(event.tick/HOURS_PER_DAY))+' · '+String(event.tick%24).padStart(2,'0')+':00';
+    text.append(headline(event),date);
+    text.onclick=()=>{follow(null);place=event.tile;setZoom('close');hideMobile();};
+    row.append(icon(event.kind==='death'?'Skull':event.kind==='birth'?'Sprout':event.kind==='shelter-built'?'House':
+      event.kind==='family-formed'?'Heart':event.kind==='fight'?'TriangleAlert':'ScrollText'),text);
+    recent.append(row);
+  }
+  if (!stories.length) {
+    const row=document.createElement('li'), text=document.createElement('div'), date=document.createElement('small');
+    date.textContent='Day 1 · 00:00';
+    text.append('100 founders arrived on the island.',date);
+    row.append(icon('Footprints'),text);recent.append(row);
+  }
+}
+
+function changeZoom(delta:number, x?:number, y?:number) {
+  if (!world) return;
+  const next=zooms[zooms.indexOf(zoom)+delta];
+  if(!next) return;
+  if (x!==undefined && y!==undefined && following===null && place===null && next!=='whole') {
+    const [u,v]=atlas.point(x,y), box=atlas.canvas.getBoundingClientRect();
+    const [a,b]=atlas.point(box.left+box.width/2,box.top+box.height/2);
+    atlas.center(u+(a-u)/2**delta,v+(b-v)/2**delta);
+  }
+  setZoom(next);
+}
+get('locate').onclick = e => {
+  if (!world) return;
+  if (!e.detail) { overview.click(); return; }
+  const box = get('mini').getBoundingClientRect();
+  follow(null);
+  atlas.center((e.clientX-box.left)*world.size/box.width, (e.clientY-box.top)*world.size/box.height);
+  redraw();
+};
+get('zoom-in').onclick=()=>changeZoom(1);
+get('zoom-out').onclick=()=>changeZoom(-1);
+const hover=get('hover-info');
+let drag: {x:number; y:number; id:number}|null=null, dragged=false, scrolled=0;
+atlas.canvas.onwheel=e=>{
+  e.preventDefault();
+  if (performance.now()-scrolled<120) return;
+  scrolled=performance.now();hover.hidden=true;
+  changeZoom(e.deltaY<0?1:-1,e.clientX,e.clientY);
+};
+atlas.canvas.onpointerdown=e=>{
+  dragged=false;
+  if (e.button!==0 || !world || zoom==='whole') return;
+  drag={x:e.clientX,y:e.clientY,id:e.pointerId};
+  atlas.canvas.setPointerCapture(e.pointerId);
+};
+atlas.canvas.onlostpointercapture=()=>{drag=null;atlas.canvas.classList.remove('dragging');};
+atlas.canvas.onpointerleave=()=>{hover.hidden=true;};
+atlas.canvas.onpointermove=e=>{
+  hover.hidden=true;
+  if (!world) return;
+  if (drag && e.pointerId===drag.id) {
+    const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+    if (!dragged && Math.hypot(dx,dy)<4) return;
+    if (!dragged) {
+      following=null; place=null; picker.value='';renderPerson();renderStory();
+      atlas.canvas.classList.add('dragging');
+    }
+    dragged=true;atlas.pan(dx,dy);drag.x=e.clientX;drag.y=e.clientY;redraw();return;
+  }
+  if (e.pointerType!=='mouse' || playing) return;
+  const tile=atlas.findTile(e), id=armed ? null : atlas.findPerson(e,world);
+  if (id===null && tile===null) return;
+  hover.textContent=id===null?atlas.describe(tile!,world):world.people[id-1].name+' · Click to follow';
+  hover.hidden=false;
+  const box=atlas.canvas.getBoundingClientRect();
+  hover.style.left=Math.min(box.width-hover.offsetWidth-10,e.clientX-box.left+16)+'px';
+  hover.style.top=Math.min(box.height-hover.offsetHeight-10,e.clientY-box.top+16)+'px';
+};
+atlas.canvas.addEventListener('click',()=>{hover.hidden=true;});
+new ResizeObserver(redraw).observe(atlas.canvas);
+document.addEventListener('keydown',e=>{
+  if (document.querySelector('dialog[open]') || e.altKey || e.metaKey || e.ctrlKey ||
+    (e.target instanceof HTMLElement && e.target.matches('input,select,textarea'))) return;
+  if (e.key==='Escape') {
+    if (armed) {armed=null;renderDivine();} else if (document.body.classList.contains('sheet')) hideMobile();
+    else follow(null);
+  } else if (e.code==='Space' && !e.repeat && !(e.target instanceof HTMLButtonElement)) {
+    e.preventDefault();play.click();
+  } else if (e.key==='+' || e.key==='=') changeZoom(1);
+  else if (e.key==='-') changeZoom(-1);
+  else if (e.key==='0') overview.click();
+});

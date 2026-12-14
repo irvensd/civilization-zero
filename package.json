@@ -12,10 +12,14 @@
     "bench": "node bench/throughput.mjs",
     "soak": "node bench/soak.mjs",
     "dev": "vite",
+    "standalone": "node scripts/standalone.mjs",
     "verify": "npm run typecheck && npm test && npm run calibrate",
     "build": "npm run typecheck && npm test && vite build && node bench/calibrate.mjs dist/calibration.json && npm run soak"
   },
   "devDependencies": {
+    "@fontsource-variable/cinzel": "5.3.1",
+    "@fontsource-variable/dm-sans": "5.3.1",
+    "lucide": "1.91.0",
     "typescript": "5.9.3",
     "vite": "7.3.5"
   }
