@@ -1,12 +1,14 @@
 import { mix32 } from './random.ts';
 
-export const VERSIONS = Object.freeze({ schema: 9, rules: 9, generator: 9, random: 1 });
+export const VERSIONS = Object.freeze({ schema: 10, rules: 10, generator: 9, random: 1 });
 export const HOURS_PER_DAY = 24;
 export const DAYS_PER_YEAR = 365;
 export const HOURS_PER_YEAR = HOURS_PER_DAY * DAYS_PER_YEAR;
 export const FOUNDERS = 100;
 export const FEMALE_FOUNDERS = 50;
-export const PEOPLE_LIMIT = 512;
+export const MAX_LIVING = 1024;
+// Stable person IDs span all generations, independent of the living budget.
+export const MAX_PERSON_ID = 0xffffffff;
 export const ADULT_AGE = 16 * HOURS_PER_YEAR;
 export const BIRTH_INTERVAL = 365 * HOURS_PER_DAY;
 export const SHELTER_WOOD = 4;
@@ -84,7 +86,7 @@ export type Reason = 'reserves' | 'exploration' | 'known-resource' | 'need' | 'f
   | 'illness' | 'desperation' | 'revenge' | 'business' | 'sign';
 export type Outcome = 'applied' | 'unavailable';
 
-export interface WorldConfig { seed: number; size: 128 | 256 | 512; ruggedness: number; foodAbundance: number; waterDensity: number; replenishment: number }
+export interface WorldConfig { populationLimit: number; seed: number; size: 128 | 256 | 512; ruggedness: number; foodAbundance: number; waterDensity: number; replenishment: number }
 export interface Observation { tile: number; seen: number; visits: number; food: number; water: number; game: number; waterSource: boolean }
 export interface Intent { kind: Action; reason: Reason; score: number; tile: number; resource: Resource | null; target?: number }
 /** Partners consent to each other; how many they accept depends on their openness. */
@@ -149,7 +151,7 @@ export interface Summary {
   females: number; males: number; sick: number; supplied: number; births: number; generation: number; shelters: number;
   businesses: number; businessesFounded: number; technologies: number; governments: number; religions: number; believers: number;
   season: Season; game: number; nextSign: number;
-  fights: number; thefts: number; trades: number; recordLimit: boolean; onLand: Totals; carried: Totals; stored: Totals;
+  fights: number; thefts: number; trades: number; populationLimit: number; atCapacity: boolean; onLand: Totals; carried: Totals; stored: Totals;
 }
 export interface State {
   config: WorldConfig; tick: number; nextEvent: number; founderRandomState: number; grid: Grid; agents: Agent[];

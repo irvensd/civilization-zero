@@ -16,3 +16,44 @@
 .time-controls button[aria-pressed="true"]{border-color:#ac8961;color:var(--accent);background:#2d2c25}
 .rewind{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}.rewind input[type=range]{width:100%;accent-color:var(--accent);margin:6px 0}.rewind #rewind-label{color:var(--accent);font-family:var(--mono);font-size:.75rem}.saved{margin:10px 0;padding:0;list-style:none;max-height:190px;overflow:auto}.saved li{display:flex;gap:6px;align-items:center;border-top:1px solid var(--line);padding:6px 0}.saved li .saved-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.82rem}.saved li .saved-meta{display:block;color:var(--muted);font:600 .6rem var(--mono);letter-spacing:.06em}.saved li button{font-size:.7rem;padding:5px 7px}#save-name{width:100%;min-width:0;background:#0e191a;color:var(--text);padding:8px;border:1px solid var(--line);border-radius:3px}
 .column{display:grid;gap:16px;align-content:start;min-width:0}#trends{display:block;width:100%;height:auto;background:#0f1b1c;border-block:1px solid var(--line)}.trend-key{display:flex;flex-wrap:wrap;gap:4px 12px;margin:10px 0 4px;padding:0;list-style:none;font:600 .66rem var(--mono)}.trend-key li{white-space:nowrap}#trends-note{margin-top:2px}.story-prose{max-height:300px;overflow:auto}.story-prose p,.dispatch{font-size:.9rem;line-height:1.55;margin:6px 0;color:var(--text)}.dispatch{color:#e2dbc7;font-size:.94rem}.story-prose p+p,.dispatch p+p{margin-top:8px}
+
+/* Living atlas */
+.shell{padding:clamp(14px,3vw,40px)}
+.masthead{margin-bottom:20px;align-items:center}
+h1{font-size:clamp(2.6rem,6vw,4.6rem)}
+.intro{padding:10px 16px;font-size:.87rem}
+.intro summary{color:var(--accent);cursor:pointer}
+.intro ol{margin-top:12px}
+.atlas-controls{flex-wrap:wrap;padding-inline:14px}
+.atlas-controls button{font-size:.74rem;padding:7px}
+.atlas-controls .layer-tabs:first-child{flex:1 1 100%}
+.atlas-controls .layer-tabs:first-child button{flex:auto}
+#map{image-rendering:auto}
+.conditions,#cohorts{display:flex;align-items:center;gap:8px}
+.conditions{justify-content:space-between;padding:12px 16px 0;color:#efdbab;font: .76rem var(--mono)}
+#cohorts{flex-wrap:wrap;margin:12px 0;max-height:132px;overflow:auto}
+#cohorts button{font: .74rem var(--mono)}
+.family-links{font-size:.8rem;color:var(--muted)}
+.family-links span{flex-basis:100%;margin-top:6px}
+.family-links button{padding:5px 8px}
+#vitals{margin-top:8px;color:#f2c47d}
+#config .line{flex-wrap:wrap}
+#config .line input{flex:1 1 76px}
+#config label{margin-top:9px}
+#config select{background:#122121;color:var(--text);border:1px solid var(--line);border-radius:3px}
+.map-note,.compass{background:#081e27ab;padding:6px 9px;border-radius:3px}
+#sky{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+#sky:not(.clear)::before,#sky.rain::after,#sky.snow::after{content:'';position:absolute;inset:0}
+#sky:not(.clear)::before{
+  background:radial-gradient(ellipse 120px 48px at 30% 40%,#fffcdf40,transparent),
+    radial-gradient(ellipse 180px 100px at 80% 78%,#00273f40,transparent);
+  background-size:480px 360px;animation:clouds 46s linear infinite}
+#sky.rain::after{background:repeating-linear-gradient(108deg,transparent 0 20px,#b8eafa66 21px,transparent 22px 54px);
+  mask-image:repeating-linear-gradient(0deg,#000 0 11px,transparent 11px 41px);animation:rain .75s linear infinite}
+#sky.snow::after{background:radial-gradient(circle at 15px 20px,#fff 1px,transparent 2px),radial-gradient(circle at 44px 61px,#fff9 1px,transparent 2px);background-size:71px 87px;animation:snow 5s linear infinite}
+@keyframes clouds{to{background-position:480px 0}}
+@keyframes rain{to{mask-position:0 82px}}
+@keyframes snow{to{background-position:-71px 87px}}
+@media(prefers-reduced-motion:reduce){#sky::before,#sky::after{animation:none!important}}
+@media(max-width:780px){.masthead{align-items:flex-start}.badge{display:none}.workspace{grid-template-columns:minmax(0,1fr)}.side{min-width:0;grid-template-columns:minmax(0,1fr)}.plate-heading{gap:5px}.map-note{font-size:.55rem}.atlas-controls{padding-inline:10px}.legend{padding:10px 14px}.intro{margin-bottom:10px}}
+@media(max-width:540px){.atlas-controls .layer-tabs:first-child{display:grid;grid-template-columns:repeat(3,1fr)}}

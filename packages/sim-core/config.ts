@@ -1,3 +1,4 @@
+import { FOUNDERS, MAX_LIVING } from './model.ts';
 import type { WorldConfig } from './model.ts';
 
 export function object(value: unknown, label: string): Record<string, unknown> {
@@ -15,7 +16,7 @@ export function integer(value: unknown, min: number, max: number, label: string)
 }
 
 export const DEFAULT_CONFIG: Readonly<WorldConfig> = Object.freeze({
-  seed: 42, size: 128, ruggedness: 50, foodAbundance: 75, waterDensity: 70, replenishment: 100,
+  populationLimit: 512, seed: 42, size: 128, ruggedness: 50, foodAbundance: 75, waterDensity: 70, replenishment: 100,
 });
 
 export function resolveConfig(input: unknown = {}): WorldConfig {
@@ -29,7 +30,7 @@ export function resolveConfig(input: unknown = {}): WorldConfig {
   const size = read('size', 128, 512);
   if (size !== 128 && size !== 256 && size !== 512) throw new Error('size must be 128, 256 or 512');
   return {
-    seed: read('seed', 0, 0xffffffff), size, ruggedness: read('ruggedness', 0, 100),
+    populationLimit: read('populationLimit', FOUNDERS, MAX_LIVING), seed: read('seed', 0, 0xffffffff), size, ruggedness: read('ruggedness', 0, 100),
     foodAbundance: read('foodAbundance', 0, 100), waterDensity: read('waterDensity', 0, 100),
     replenishment: read('replenishment', 0, 100),
   };

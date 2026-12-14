@@ -1,5 +1,5 @@
 import { integer, object, resolveConfig } from '../sim-core/config.ts';
-import { BUSINESS_LIMIT, CAUSES, CHRONICLE_LIMIT, DIVINE_LIMIT, DIVINE_POWERS, FOUNDERS, GOVERNMENT_LIMIT, HOURS_PER_DAY, HOURS_PER_YEAR, LAWS, LOAD_LIMIT, MAX_DEBT, MAX_HEALTH, MAX_TICK, MEMORY_LIMIT, PARTNER_LIMIT, PATH_LIMIT, PEOPLE_LIMIT, PLAN_KINDS, RELIGION_LIMIT, SEXES, SHELTER_WOOD, SIGN_LIMIT, SOIL_LIMIT, STALL_LIMIT, TECHS, TENETS, VERSIONS, WORLD_FAITHS, gameCapacity, woodCapacity } from '../sim-core/model.ts';
+import { BUSINESS_LIMIT, CAUSES, CHRONICLE_LIMIT, DIVINE_LIMIT, DIVINE_POWERS, FOUNDERS, GOVERNMENT_LIMIT, HOURS_PER_DAY, HOURS_PER_YEAR, LAWS, LOAD_LIMIT, MAX_DEBT, MAX_HEALTH, MAX_TICK, MEMORY_LIMIT, PARTNER_LIMIT, PATH_LIMIT, MAX_LIVING, MAX_PERSON_ID, PLAN_KINDS, RELIGION_LIMIT, SEXES, SHELTER_WOOD, SIGN_LIMIT, SOIL_LIMIT, STALL_LIMIT, TECHS, TENETS, VERSIONS, WORLD_FAITHS, gameCapacity, woodCapacity } from '../sim-core/model.ts';
 import type { Agent, Business, DivineAct, Government, Grid, Law, Ledger, Observation, Plan, Religion, Shelter, Sign, State, Tallies, Tenet, Tech, Totals, WorldEvent } from '../sim-core/model.ts';
 import { neighbors } from '../sim-core/spatial.ts';
 
@@ -36,7 +36,9 @@ function encodeGrid(grid: Grid): Record<(typeof gridKeys)[number], string> {
   const result = {} as Record<(typeof gridKeys)[number], string>;
   for (const key of gridKeys) {
     let bytes = '';
-    for (const byte of grid[key]) bytes += String.fromCharCode(byte);
+    for (let i = 0; i < grid[key].length; i += 8192) {
+      bytes += String.fromCharCode(...grid[key].subarray(i, i + 8192));
+    }
     result[key] = btoa(bytes);
   }
   return result;
@@ -44,7 +46,8 @@ function encodeGrid(grid: Grid): Record<(typeof gridKeys)[number], string> {
 
 function canonicalPayload(state: State) {
   const { config, tick, nextEvent, founderRandomState, grid, agents, ledger, shelters, businesses, tech, religions, governments, tallies, divine, signs, chronicle } = state;
-  return { config, tick, nextEvent, founderRandomState, grid: encodeGrid(grid), agents, ledger, shelters, businesses, tech, religions, governments, tallies, divine, signs, chronicle };
+  return { config, tick, nextEvent, founderRandomState, grid: encodeGrid(grid),
+    agents: agents.filter(a => !a.death), archive: agents.filter(a => a.death), ledger, shelters, businesses, tech, religions, governments, tallies, divine, signs, chronicle };
 }
 
 function canonicalJSON(value: unknown): string {
@@ -62,7 +65,9 @@ export async function stateDigest(state: State): Promise<string> {
 }
 
 export async function encodeSave(state: State): Promise<string> {
-  return JSON.stringify({ magic: MAGIC, versions: VERSIONS, digest: await stateDigest(state), payload: canonicalPayload(state) });
+  const text = JSON.stringify({ magic: MAGIC, versions: VERSIONS, digest: await stateDigest(state), payload: canonicalPayload(state) });
+  if (new TextEncoder().encode(text).length > MAX_SAVE_BYTES) throw new Error('Save exceeds 16 MiB');
+  return text;
 }
 
 function loadGrid(value: unknown, size: number): Grid {
@@ -129,23 +134,23 @@ function loadAgent(value: unknown, i: number, grid: Grid, tick: number): Agent {
     score: integer(rawDecision.score, 0, 2048, 'score'), tile: tileField(rawDecision.tile, 'decision tile'),
     resource: rawDecision.resource === null ? null : tag(rawDecision.resource, resources, 'resource'),
     outcome: tag(rawDecision.outcome, outcomes, 'outcome'), tick: integer(rawDecision.tick, 1, tick, 'decision tick'),
-    ...(targeting.has(action) ? { target: integer(rawDecision.target, 1, PEOPLE_LIMIT, 'target') } : {}) };
+    ...(targeting.has(action) ? { target: integer(rawDecision.target, 1, MAX_PERSON_ID, 'target') } : {}) };
   const born = integer(obj.born, id <= FOUNDERS ? 0 : 1, id <= FOUNDERS ? 0 : tick, 'birth tick');
   const initialAge = integer(obj.initialAge, 0, id <= FOUNDERS ? 28 * HOURS_PER_YEAR : 0, 'starting age');
-  const generation = integer(obj.generation, id <= FOUNDERS ? 1 : 2, id <= FOUNDERS ? 1 : PEOPLE_LIMIT, 'generation');
+  const generation = integer(obj.generation, id <= FOUNDERS ? 1 : 2, id <= FOUNDERS ? 1 : MAX_PERSON_ID, 'generation');
   const temper = integer(obj.temper, 0, 100, 'temper');
   const genius = integer(obj.genius, 0, 100, 'genius');
   const openness = integer(obj.openness, 0, 100, 'openness');
   const sex = tag(obj.sex, SEXES, 'sex');
   const religion = obj.religion === null ? null : integer(obj.religion, 1, RELIGION_LIMIT, 'religion');
-  const rawPartners = array(obj.partners, PARTNER_LIMIT, 'partners').map(id => integer(id, 1, PEOPLE_LIMIT, 'partner'));
+  const rawPartners = array(obj.partners, PARTNER_LIMIT, 'partners').map(id => integer(id, 1, MAX_PERSON_ID, 'partner'));
   if (new Set(rawPartners).size !== rawPartners.length || rawPartners.some((id, i) => i > 0 && rawPartners[i - 1] >= id) ||
     rawPartners.includes(id)) throw new Error('Invalid partner list');
   const partners = rawPartners;
   const sick = integer(obj.sick, 0, 132, 'remaining illness');
   const severity = integer(obj.severity, 0, 8, 'illness severity');
   const lastFight = obj.lastFight === null ? null : integer(obj.lastFight, born + 1, tick, 'last fight');
-  const grudge = obj.grudge === null ? null : integer(obj.grudge, 1, PEOPLE_LIMIT, 'grudge');
+  const grudge = obj.grudge === null ? null : integer(obj.grudge, 1, MAX_PERSON_ID, 'grudge');
   const ids = obj.parents === null ? [] : array(obj.parents, 2, 'parents');
   if (id <= FOUNDERS ? obj.parents !== null : ids.length !== 2) throw new Error('Invalid parents');
   const parents: [number, number] | null = id <= FOUNDERS ? null : [integer(ids[0], 1, id - 1, 'parent'), integer(ids[1], 1, id - 1, 'parent')];
@@ -185,10 +190,18 @@ export async function decodeSave(text: string): Promise<State> {
   const obj = object(envelope.payload, 'payload');
   const config = resolveConfig(obj.config);
   const tick = integer(obj.tick, 0, MAX_TICK, 'tick');
-  const nextEvent = integer(obj.nextEvent, 1, 1 + 16 * PEOPLE_LIMIT * tick, 'event sequence');
+  const nextEvent = integer(obj.nextEvent, 1, 1 + 16 * MAX_LIVING * tick, 'event sequence');
   const founderRandomState = integer(obj.founderRandomState, 1, 0xffffffff, 'random state');
   const grid = loadGrid(obj.grid, config.size);
-  const agents = array(obj.agents, PEOPLE_LIMIT, 'agents').map((agent, i) => loadAgent(agent, i, grid, tick));
+  const living = array(obj.agents, config.populationLimit, 'agents');
+  const archive = array(obj.archive, MAX_PERSON_ID, 'archive');
+  // Merge by stable ID before validating links. Never allocate by an untrusted ID.
+  const records = [...living, ...archive];
+  for (const [i, record] of records.entries()) {
+    if ((object(record, 'agent').death === null) !== (i < living.length)) throw new Error('Invalid archive membership');
+  }
+  records.sort((a, b) => Number(object(a, 'agent').id) - Number(object(b, 'agent').id));
+  const agents = records.map((agent, i) => loadAgent(agent, i, grid, tick));
   if (agents.length < FOUNDERS) throw new Error('Missing founders');
   const built = new Map<number, Shelter>();
   const shelters = array(obj.shelters, grid.terrain.length, 'shelters').map(value => {
@@ -210,7 +223,7 @@ export async function decodeSave(text: string): Promise<State> {
       const other = agents[id - 1];
       if (!other || !other.partners.includes(a.id)) throw new Error('Invalid partnership');
     }
-    if (a.decision?.target !== undefined && (a.decision.target > PEOPLE_LIMIT ||
+    if (a.decision?.target !== undefined && (a.decision.target > (a.decision.kind === 'share' || a.decision.kind === 'attack' ? agents.length : BUSINESS_LIMIT) ||
       (a.decision.target === a.id && (a.decision.kind === 'share' || a.decision.kind === 'attack')))) throw new Error('Invalid action target');
     if (a.grudge !== null && (a.grudge === a.id || a.grudge > agents.length)) throw new Error('Invalid grudge');
     if (a.parents) {
@@ -225,12 +238,12 @@ export async function decodeSave(text: string): Promise<State> {
   const ledger: Ledger = { initial: counts(rawLedger.initial, 'initial'), regrown: counts(rawLedger.regrown, 'regrown'),
     granted: counts(rawLedger.granted, 'granted'), hunted: counts(rawLedger.hunted, 'hunted'),
     consumed: counts(rawLedger.consumed, 'consumed'), lost: counts(rawLedger.lost, 'lost'),
-    woodRegrown: integer(rawLedger.woodRegrown, 0, 6 * PEOPLE_LIMIT, 'regrown wood'),
-    woodLost: integer(rawLedger.woodLost, 0, PEOPLE_LIMIT, 'lost wood'),
+    woodRegrown: integer(rawLedger.woodRegrown, 0, 6 * grid.terrain.length + tick * MAX_LIVING, 'regrown wood'),
+    woodLost: integer(rawLedger.woodLost, 0, agents.length, 'lost wood'),
     game: { initial: integer(rawGame.initial, 0, 4 * grid.terrain.length, 'initial game'),
-      regrown: integer(rawGame.regrown, 0, 4 * grid.terrain.length, 'regrown game'),
+      regrown: integer(rawGame.regrown, 0, grid.terrain.length * (1 + Math.floor(tick / 168)), 'regrown game'),
       lost: integer(rawGame.lost, 0, 4 * grid.terrain.length, 'lost game') },
-    gameHunted: integer(rawLedger.gameHunted, 0, 4 * grid.terrain.length, 'hunted game') };
+    gameHunted: integer(rawLedger.gameHunted, 0, 2 * tick * MAX_LIVING, 'hunted game') };
   // A stall is a real place holding real goods. One tile may have at most one food and one water stall.
   const stalls = new Set<string>();
   const businesses = array(obj.businesses, BUSINESS_LIMIT, 'businesses').map((value, i) => {
@@ -317,8 +330,8 @@ export async function decodeSave(text: string): Promise<State> {
   const chronicle: WorldEvent[] = array(obj.chronicle, CHRONICLE_LIMIT, 'chronicle').map(value => {
     const event = object(value, 'event');
     const tickAt = integer(event.tick, 0, tick, 'event tick');
-    const seq = integer(event.seq, 1, 1 + 16 * PEOPLE_LIMIT * tick, 'event sequence');
-    const agent = event.agent === undefined ? undefined : integer(event.agent, 1, PEOPLE_LIMIT, 'event agent');
+    const seq = integer(event.seq, 1, 1 + 16 * MAX_LIVING * tick, 'event sequence');
+    const agent = event.agent === undefined ? undefined : integer(event.agent, 1, agents.length, 'event agent');
     const tile = event.tile === undefined ? undefined : integer(event.tile, 0, grid.terrain.length - 1, 'event tile');
     if (seq <= previous) throw new Error('Invalid chronicle order');
     previous = seq;

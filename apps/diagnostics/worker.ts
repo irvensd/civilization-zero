@@ -1,7 +1,7 @@
 import { Simulation, summarize } from '../../packages/sim-core/simulation.ts';
 import { decodeSave, encodeSave, stateDigest } from '../../packages/sim-format/checkpoint.ts';
-import { CAUSES, HOURS_PER_YEAR, PEOPLE_LIMIT, seasonAt } from '../../packages/sim-core/model.ts';
-import type { Cause, State as WorldState, Summary, WorldEvent } from '../../packages/sim-core/model.ts';
+import { HOURS_PER_YEAR } from '../../packages/sim-core/model.ts';
+import type { State as WorldState, WorldEvent } from '../../packages/sim-core/model.ts';
 import type { Request, Reply } from './protocol.ts';
 
 let sim: Simulation | null = null;
@@ -38,15 +38,15 @@ const sparse = (values: Uint8Array, min: number) => {
 
 async function publish(world: Simulation, fresh = false, view: { state: WorldState; tick: number } | null = null) {
   const state = view?.state ?? world.snapshot();
-  const summary = view ? summarize(view.state) : world.summary();
+  const summary = summarize(state);
   send({ type: 'snapshot', summary, digest: await stateDigest(state), seed: state.config.seed,
     size: state.config.size, people: state.agents.map(({ memory, goal, discoveries, ...person }) => person), latest, milestones,
     food: { stock: state.grid.food, capacity: state.grid.foodCap }, water: { stock: state.grid.water, capacity: state.grid.waterCap },
-    shelters: state.shelters, businesses: state.businesses, governments: state.governments, religions: state.religions, signs: state.signs,
+    claims: state.grid.claims, shelters: state.shelters, businesses: state.businesses, governments: state.governments, religions: state.religions, signs: state.signs,
     chronicle: state.chronicle.slice(-400), paths: sparse(state.grid.paths, 1), soil: sparse(state.grid.soil, 2), game: sparse(state.grid.game, 3),
     divine: state.divine.slice(-8),
     history: world.history(), viewing: view ? view.tick : null, liveTick: world.tick,
-    ...(fresh ? { terrain: state.grid.terrain } : {}) });
+    ...(fresh ? { terrain: state.grid.terrain, elevation: state.grid.elevation } : {}) });
 }
 
 self.onmessage = async (message: MessageEvent<Request>) => {
@@ -56,7 +56,7 @@ self.onmessage = async (message: MessageEvent<Request>) => {
   try {
     if (!request || typeof request !== 'object') throw new Error('Invalid request');
     if (request.command === 'new') {
-      const world = Simulation.create({ seed: request.seed, ...(request.size ? { size: request.size } : {}) });
+      const world = Simulation.create({ seed: request.seed, populationLimit: request.populationLimit, ...(request.size ? { size: request.size } : {}) });
       latest = [];
       milestones = [];
       await publish(world, true);

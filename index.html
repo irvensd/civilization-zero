@@ -4,17 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0e1719">
+  <link rel="icon" href="data:,">
   <title>Civilization Zero — Survival Lab</title>
   <link rel="stylesheet" href="/apps/diagnostics/style.css">
 </head>
 <body>
   <main class="shell">
     <header class="masthead">
-      <div><div class="eyebrow"><span class="signal"></span> CIVILIZATION ZERO / FIELD SYSTEMS</div><h1>Survival Lab<span>.</span></h1><p>Watch a hundred people make a life on a new island.</p></div>
-      <div class="badge">FIELD STUDY 02 <span>·</span> LIFE ON THE ISLAND</div>
+      <div><div class="eyebrow"><span class="signal"></span> SURVIVAL LAB / FIELD SYSTEMS</div><h1>Civilization <span>Zero</span></h1><p>Follow a hundred founders and their descendants through the seasons.</p></div>
+      <div class="badge">FIELD STUDY 03 <span>·</span> GENERATIONS</div>
     </header>
-    <section class="intro" aria-label="How this works">
-      <h2>What am I looking at?</h2>
+    <details class="intro" aria-label="How this works">
+      <summary>How to explore the island</summary>
       <ol>
         <li>Yellow dots are people. Press <b>Play</b> and tap someone to follow them.</li>
         <li>People are born women or men. They can choose one partner or, if everyone agrees, more.</li>
@@ -24,22 +25,24 @@
         <li>You are not one of them. You may change the weather or leave a sign, but belief and choice stay theirs.</li>
         <li>The year has seasons. Forests regrow, soil tires, paths wear where people walk, herds wander, and settlements claim the land around them.</li>
       </ol>
-      <p>Time moves an hour at a time. The same map number always plays out exactly the same way, so try another number for a different island.</p>
-    </section>
+      <p>Time moves an hour at a time. The same settings and interventions replay exactly, so try another number for a different island.</p>
+    </details>
     <div class="workspace">
       <div class="column">
         <section class="plate" aria-labelledby="map-title">
-          <header class="plate-heading"><div><div class="eyebrow">01 / FIELD ATLAS</div><h2 id="map-title">The mainland</h2></div><div id="map-caption" class="mono faint">INITIALIZING</div></header>
+          <header class="plate-heading"><div><div class="eyebrow">01 / FIELD ATLAS</div><h2 id="map-title">Living atlas</h2></div><div id="map-caption" class="mono faint">INITIALIZING</div></header>
           <div class="atlas-controls" aria-label="Map controls">
-            <div class="layer-tabs" aria-label="Map layer"><button type="button" data-layer="people" aria-pressed="true">People</button><button type="button" data-layer="faiths" aria-pressed="false">Faiths</button><button type="button" data-layer="food" aria-pressed="false">Food</button><button type="button" data-layer="water" aria-pressed="false">Water</button></div>
-            <div class="layer-tabs" aria-label="Zoom"><button type="button" data-zoom="whole" aria-pressed="false">Whole</button><button type="button" data-zoom="close" aria-pressed="true">Close</button><button type="button" data-zoom="closer" aria-pressed="false">Closer</button></div>
+            <div class="layer-tabs" aria-label="Map layer"><button type="button" data-layer="people" aria-pressed="true">People</button><button type="button" data-layer="generations" aria-pressed="false">Generations</button><button type="button" data-layer="lands" aria-pressed="false">Settlements</button><button type="button" data-layer="faiths" aria-pressed="false">Faiths</button><button type="button" data-layer="food" aria-pressed="false">Food</button><button type="button" data-layer="water" aria-pressed="false">Water</button></div>
+            <div class="layer-tabs" aria-label="Zoom"><button type="button" data-zoom="whole" aria-pressed="true">Whole</button><button type="button" data-zoom="close" aria-pressed="false">Close</button><button type="button" data-zoom="closer" aria-pressed="false">Closer</button></div>
             <button type="button" class="quiet" id="overview" disabled>Centre</button>
           </div>
           <div class="map-window">
-            <canvas id="map" width="512" height="512" role="img" aria-label="Generated continent showing terrain, freshwater sources and founder positions."></canvas>
+            <canvas id="map" width="768" height="768" role="img" aria-label="Generated continent showing terrain, freshwater sources and founder positions."></canvas>
+            <div id="sky" aria-hidden="true"></div>
             <div class="compass" aria-hidden="true">N<br><span>↑</span></div>
             <div id="marker" class="map-note" aria-hidden="true">128 × 128 GRID</div>
           </div>
+          <div class="conditions"><span id="tile-info">Tap land to explore</span><button class="mini quiet" type="button" id="weather" aria-pressed="true" title="Toggle visual weather">Weather</button></div>
           <p class="legend" id="map-legend">Yellow dots: people · Green: sick · Blue: drinking water · Purple roofs: shelters · Small squares: stalls</p>
         </section>
         <section class="plate pad" aria-labelledby="trends-title">
@@ -51,19 +54,9 @@
         </section>
       </div>
       <aside class="side" aria-label="Simulation controls and results">
-        <section class="pad follow" aria-labelledby="follow-title">
-          <div class="eyebrow">UP CLOSE</div><h2 id="follow-title">Follow a person</h2>
-          <label for="person">Tap a dot or pick someone from the list.</label><select id="person"><option value="">Choose a person</option></select>
-          <div id="person-card" hidden>
-            <p id="person-action" class="person-action"></p>
-            <p id="person-bio" class="muted"></p>
-            <dl id="person-needs" class="readings needs"></dl>
-            <div id="person-family" class="family-links"></div>
-          </div>
-        </section>
         <section class="plate pad">
           <div class="eyebrow">02 / CONTROLS</div><h2>Watch it happen</h2>
-          <button type="button" id="play" class="accent play" disabled>▶ Play</button>
+          <p id="vitals" class="muted"></p><button type="button" id="play" class="accent play" disabled>▶ Play</button>
           <div class="time-controls" role="group" aria-label="Skip ahead"><span class="hint">Or skip ahead:</span><button data-ticks="1" disabled>1 hour</button><button data-ticks="24" disabled>1 day</button><button data-ticks="720" disabled>30 days</button><button data-ticks="8760" disabled>1 year</button></div>
           <p id="status" class="status" role="status">Making the island… a large map takes a few seconds.</p>
           <div class="rewind">
@@ -73,7 +66,20 @@
           </div>
           <form id="config">
             <label for="seed">Map number (any number gives a different island)</label><div class="line"><input id="seed" type="number" min="0" max="4294967295" step="1" value="42" required><select id="size" aria-label="Island size"><option value="128">Small island</option><option value="256" selected>Large island</option><option value="512">Huge island</option></select><button type="submit" class="quiet" id="reset">New island</button></div>
+            <label for="population">Living population limit for new islands</label>
+            <div class="line"><input type="number" required id="population" min="100" max="1024" value="512"></div>
           </form>
+        </section>
+        <section class="plate pad follow" aria-labelledby="follow-title">
+          <div class="eyebrow">UP CLOSE</div><h2 id="follow-title">Follow a person</h2>
+          <label for="person">Tap a dot or choose a person. † marks deceased relatives.</label><select id="person"><option value="">Choose a person</option></select>
+          <div id="cohorts" aria-label="Living and total by generation"></div>
+          <div id="person-card" hidden>
+            <p id="person-action" class="person-action"></p>
+            <p id="person-bio" class="muted"></p>
+            <dl id="person-needs" class="readings needs"></dl>
+            <h3 class="eyebrow">Family tree</h3><div id="person-family" class="family-links"></div>
+          </div>
         </section>
         <section class="plate pad" aria-label="Saved worlds">
           <div class="eyebrow">02b / SAVED WORLDS</div><h2>Keep an island</h2>
@@ -97,7 +103,7 @@
         <section class="plate pad">
           <div class="eyebrow">04 / RIGHT NOW</div><h2>How are they doing?</h2>
           <dl class="readings"><div><dt>Alive</dt><dd id="living">—</dd></div><div><dt>Died</dt><dd id="deaths">—</dd></div><div><dt>Women</dt><dd id="females">—</dd></div><div><dt>Men</dt><dd id="males">—</dd></div><div><dt>Born on the island</dt><dd id="births">—</dd></div><div><dt>Sick</dt><dd id="sick">—</dd></div><div><dt>Well supplied</dt><dd id="supplied">—</dd></div><div><dt>Shelters built</dt><dd id="shelters">—</dd></div><div><dt>Stalls open</dt><dd id="businesses">—</dd></div><div><dt>Fights</dt><dd id="fights">—</dd></div><div><dt>Technologies</dt><dd id="technologies">—</dd></div><div><dt>Settlements with a leader</dt><dd id="governments">—</dd></div><div><dt>Faiths</dt><dd id="religions">—</dd></div><div><dt>People with a faith</dt><dd id="believers">—</dd></div><div><dt>Wild herds</dt><dd id="game">—</dd></div><div><dt>Season</dt><dd id="season">—</dd></div><div><dt>Latest generation</dt><dd id="generation">—</dd></div><div class="wide"><dt>Time on the island</dt><dd class="small" id="date">—</dd></div></dl>
-          <p id="limit" class="status" hidden>The island record is full. No more births will be recorded in this run.</p>
+          <p id="limit" class="status" hidden>Living population at capacity. Births can resume when space opens.</p>
           <details class="nerd">
             <summary>For researchers</summary>
             <p>A <b>tick</b> is one simulated hour, the smallest step of time. Hours passed: <b id="tick">—</b>.</p>

@@ -1,5 +1,5 @@
 import { resolveConfig } from './config.ts';
-import { ADULT_AGE, CAUSES, CHRONICLE_LIMIT, DAYS_PER_YEAR, DIVINE_COOLDOWN, DIVINE_LIMIT, DIVINE_POWERS, DIVINE_RADIUS, FOUNDERS, HOURS_PER_DAY, HOURS_PER_YEAR, LAND, LOAD_LIMIT, MAX_DEBT, MAX_HEALTH, MAX_TICK, PATH_LIMIT, PEOPLE_LIMIT, SHELTER_WOOD, SIGN_LIMIT, SIGN_MEMORY, SOIL_LIMIT, ageAt, gameCapacity, seasonAt, woodCapacity } from './model.ts';
+import { ADULT_AGE, CAUSES, CHRONICLE_LIMIT, DAYS_PER_YEAR, DIVINE_COOLDOWN, DIVINE_LIMIT, DIVINE_POWERS, DIVINE_RADIUS, FOUNDERS, HOURS_PER_DAY, HOURS_PER_YEAR, LAND, LOAD_LIMIT, MAX_DEBT, MAX_HEALTH, MAX_TICK, PATH_LIMIT, SHELTER_WOOD, SIGN_LIMIT, SIGN_MEMORY, SOIL_LIMIT, ageAt, gameCapacity, seasonAt, woodCapacity } from './model.ts';
 import type { Agent, Cause, Divine, EventFact, Intent, Shelter, State, Summary, WorldEvent } from './model.ts';
 import { bucket, canShare, socialOptions, visitFamilies } from './community.ts';
 import { conflictOptions, fight } from './conflict.ts';
@@ -45,11 +45,13 @@ export function summarize(state: State): Summary {
     technologies: state.tech.length, governments: state.governments.length, religions: state.religions.length,
     season: seasonAt(tick), game: grid.game.reduce((sum, units) => sum + units, 0),
     nextSign: (state.divine.at(-1)?.tick ?? -DIVINE_COOLDOWN) + DIVINE_COOLDOWN,
-    ...tallies, recordLimit: agents.length === PEOPLE_LIMIT, onLand, carried, stored };
+    ...tallies, populationLimit: state.config.populationLimit, atCapacity: agents.length - deaths >= state.config.populationLimit, onLand, carried, stored };
 }
 
 export class Simulation {
   #state: State;
+  // The roster retains stable IDs for ancestry. Only this ordered subset takes turns.
+  #living: Agent[];
   // These sets are derived on restore. Their iteration order cannot affect any tile or event.
   readonly #recharge = { food: new Set<number>(), water: new Set<number>() };
   readonly #wood = new Set<number>();
@@ -62,6 +64,7 @@ export class Simulation {
 
   private constructor(state: State) {
     this.#state = state;
+    this.#living = state.agents.filter(a => !a.death);
     // Smaller islands can afford more frequent snapshots; huge islands take fewer.
     this.#snapshotEvery = state.config.size === 128 ? 50 : state.config.size === 256 ? 100 : 200;
     for (const site of state.shelters) this.#sites.set(site.tile, site);
@@ -206,11 +209,15 @@ export class Simulation {
     const log = this.#state.chronicle;
     for (const event of events) log.push(event);
     if (log.length <= CHRONICLE_LIMIT) return;
-    for (let i = 0; i < log.length && log.length > CHRONICLE_LIMIT;) {
-      const event = log[i];
-      if (log.findIndex(other => other.kind === event.kind) < i) log.splice(i, 1);
-      else i++;
+    // Drop the oldest duplicates together, keeping the first of each kind.
+    const seen = new Set<string>();
+    let excess = log.length - CHRONICLE_LIMIT, kept = 0, read = 0;
+    while (excess) {
+      const event = log[read++];
+      if (seen.has(event.kind)) excess--;
+      else { seen.add(event.kind); log[kept++] = event; }
     }
+    log.splice(kept, read - kept);
   }
 
   #region(center: number): number[] {
@@ -257,7 +264,9 @@ export class Simulation {
     const tick = state.tick + 1;
     const events: WorldEvent[] = [];
     const emit = (fact: EventFact) => { events.push({ ...fact, tick, seq: state.nextEvent++ }); };
-    const viability = agents.filter(agent => !agent.death);
+    const viability = this.#living;
+    const beforeBirths = agents.length;
+    let died = false;
     for (const agent of viability) if (agent.plan !== null && agent.plan.until <= tick) agent.plan = null;
     choosePlans(state, viability, this.#sites, tick);
     const season = seasonAt(tick);
@@ -267,7 +276,7 @@ export class Simulation {
       const base = (resource === 'food' ? 10 : 3) * 100 / config.replenishment;
       const cap = resource === 'food' ? grid.foodCap : grid.waterCap;
       for (const tile of this.#recharge[resource]) {
-        if (resource === 'water' && season === 'winter') continue;
+        if (resource === 'water' && season === 'winter' && !state.tech.includes('fire')) continue;
         const coast = resource === 'water' && grid.terrain[tile] === LAND.coast;
         const period = Math.max(1, Math.ceil(base * growth * (resource === 'food' ? 1 + grid.soil[tile] / 2 : coast ? 0.6 : 1) / 100));
         if ((tick + tile) % period !== 0) continue;
@@ -411,6 +420,9 @@ export class Simulation {
       if (agent.health) continue;
       const cause: Cause = oldAge ? 'old-age' : violent ? 'violence' : hungry && thirsty ? 'multiple' : thirsty ? 'thirst' : hungry ? 'hunger' : 'illness';
       agent.death = { tick, cause };
+      died = true;
+      agent.memory = [];
+      agent.goal = null;
       const partnerId = agent.partners[0] ?? null;
       for (const id of agent.partners) {
         const partner = agents[id - 1];
@@ -423,7 +435,7 @@ export class Simulation {
       agent.plan = null;
       agent.sick = agent.severity = 0;
       agent.grudge = null;
-      for (const other of agents) if (other.grudge === agent.id) other.grudge = null;
+      for (const other of viability) if (other.grudge === agent.id) other.grudge = null;
       ledger.woodLost += agent.wood;
       agent.wood = 0;
       for (const resource of RESOURCES) {
@@ -440,6 +452,8 @@ export class Simulation {
     formGovernments(state, viability, this.#sites, tick, emit);
     discoverTechnologies(state, viability, this.#sites, tick, emit);
     spreadFaiths(state, viability, this.#sites, tick, emit);
+    if (died) this.#living = viability.filter(a => !a.death);
+    for (let i = beforeBirths; i < agents.length; i++) this.#living.push(agents[i]);
     state.tick = tick;
     this.#record(events);
     if (tick % this.#snapshotEvery === 0 && this.#snapshots.length < (state.config.size === 128 ? 40 : state.config.size === 256 ? 30 : 20)) {
@@ -501,6 +515,7 @@ export class Simulation {
     const rebuilt = new Simulation(structuredClone(this.#snapshots[baseIndex]));
     for (let t = rebuilt.#state.tick; t < tick; t++) rebuilt.#applyTick();
     this.#state = rebuilt.#state;
+    this.#living = rebuilt.#living;
     this.#sites.clear();
     for (const site of this.#state.shelters) this.#sites.set(site.tile, site);
     this.#acts = this.#state.divine.length;

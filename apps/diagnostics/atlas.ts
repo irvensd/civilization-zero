@@ -1,16 +1,19 @@
+import { landscape, dwelling } from './landscape.ts';
 import type { Snapshot } from './protocol.ts';
 
-export type Layer = 'people' | 'faiths' | 'food' | 'water';
+export type Layer = 'people' | 'lands' | 'generations' | 'faiths' | 'food' | 'water';
 export type Zoom = 'whole' | 'close' | 'closer';
 /** How many tiles across the map is shown at each zoom. */
 export const zoomArea = (size: number, zoom: Zoom) => zoom === 'whole' ? size : zoom === 'close' ? Math.ceil(size / 3) : Math.ceil(size / 6);
-const colors = ['#163236', '#998761', '#768255', '#3e654f', '#807d77'];
+export const generationColors = ['#ffc65b', '#7efeff', '#fca3fc', '#e4fc7e', '#ff907e'];
 const faithColors = ['#f4a3a3', '#a3c9f4', '#b7e6a1', '#e7c3f4', '#f4d9a3', '#9fe6d6', '#f49fc4', '#c9c9f4', '#e6b08a', '#a1d4f4'];
 
 export class Atlas {
   readonly #land = document.createElement('canvas');
   readonly #ctx: CanvasRenderingContext2D;
   #terrain: Uint8Array | null = null;
+  #elevation?: Uint8Array;
+  #season = '';
   #left = 0;
   #top = 0;
   #visible = 0;
@@ -20,48 +23,52 @@ export class Atlas {
 
   draw(world: Snapshot, layer: Layer, following: number | null, place: number | null, trails: ReadonlyMap<number, number[]> = new Map(), zoom: Zoom = 'close') {
     const size = world.size;
-    if (world.terrain) {
+    if (world.terrain && world.terrain !== this.#terrain) {
       this.#terrain = world.terrain;
-      this.#land.width = this.#land.height = size;
-      const base = this.#land.getContext('2d')!;
-      for (let tile = 0; tile < world.terrain.length; tile++) {
-        const x = tile % size, y = Math.floor(tile / size), land = world.terrain[tile];
-        base.fillStyle = colors[land];
-        base.fillRect(x, y, 1, 1);
-        if (land) {
-          base.fillStyle = ['#ffffff12', '#00000021', '#0000000a'][(Math.imul(tile, 0x9e3779b1) >>> 28) % 3];
-          base.fillRect(x, y, 1, 1);
-        }
-      }
+      this.#elevation = world.elevation;
+      this.#season = '';
+    }
+    if (this.#terrain && this.#elevation && this.#season !== world.summary.season) {
+      this.#season = world.summary.season;
+      landscape(this.#land, this.#terrain, this.#elevation, size, world.summary.season);
     }
     const subject = following === null ? undefined : world.people[following - 1];
     // Zooming keeps the followed person or news spot in the middle; otherwise the island's middle.
     const focus = subject?.tile ?? place;
     const area = Math.min(size, zoomArea(size, zoom));
-    const anchor = area >= size ? null : focus ?? Math.floor((size * size - 1) / 2);
+    const anchor = area >= size ? null : focus ?? size / 2 * (size + 1);
     this.#size = size;
     this.#visible = area;
     this.#left = anchor === null ? 0 : Math.max(0, Math.min(size - area, anchor % size - Math.floor(area / 2)));
     this.#top = anchor === null ? 0 : Math.max(0, Math.min(size - area, Math.floor(anchor / size) - Math.floor(area / 2)));
     const { width, height } = this.canvas;
     const unit = width / area, ctx = this.#ctx;
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(this.#land, this.#left, this.#top, area, area, 0, 0, width, height);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'medium';
+    const step = this.#land.width / size;
+    ctx.drawImage(this.#land, this.#left * step, this.#top * step, area * step, area * step, 0, 0, width, height);
     const at = (tile: number) => [(tile % size - this.#left + .5) * unit, (Math.floor(tile / size) - this.#top + .5) * unit] as const;
     const field = layer === 'food' ? world.food : world.water;
-    if (layer !== 'faiths') for (let y = this.#top; y < this.#top + area; y++) for (let x = this.#left; x < this.#left + area; x++) {
+    if (layer === 'food' || layer === 'water' || (layer === 'people' && unit >= 8)) for (let y = this.#top; y < this.#top + area; y++) for (let x = this.#left; x < this.#left + area; x++) {
       const tile = y * size + x, cap = field.capacity[tile];
       if (!cap) continue;
       const stock = field.stock[tile], left = (x - this.#left) * unit, top = (y - this.#top) * unit;
-      ctx.fillStyle = layer === 'people' ? '#58c1cb' : stock === 0 ? '#ff674d' : stock * 3 <= cap ? '#ffaf6a' : layer === 'food' ? '#9ddd7f' : '#64deee';
+      ctx.fillStyle = layer === 'people' ? '#61dcf5' : stock === 0 ? '#ff674d' : stock * 3 <= cap ? '#ffaf6a' : layer === 'food' ? '#9ddd7f' : '#64deee';
       const inset = layer === 'people' ? unit / 4 : Math.min(1, unit / 5);
       ctx.fillRect(left + inset, top + inset, unit - inset * 2, unit - inset * 2);
     }
-    for (const site of world.shelters) {
-      const [x, y] = at(site.tile);
-      ctx.beginPath(); ctx.moveTo(x, y - 6); ctx.lineTo(x + 6, y - .5); ctx.lineTo(x + 4, y - .5);
-      ctx.lineTo(x + 4, y + 5); ctx.lineTo(x - 4, y + 5); ctx.lineTo(x - 4, y - .5); ctx.lineTo(x - 6, y - .5); ctx.closePath();
-      ctx.fillStyle = site.completed === null ? '#958eab' : '#efc4ff'; ctx.fill();
+    if (layer === 'lands') {
+      for (let y = this.#top; y < this.#top + area; y++) for (let x = this.#left; x < this.#left + area; x++) {
+        const tile = y * size + x, id = world.claims[tile];
+        if (!id) continue;
+        const color = 'hsl(' + (id * 137 % 360) + ' 85% 70%)';
+        const l = (x - this.#left) * unit, t = (y - this.#top) * unit;
+        ctx.fillStyle = color; ctx.globalAlpha = .46; ctx.fillRect(l, t, unit, unit); ctx.globalAlpha = 1;
+        if (world.claims[tile - size] !== id) ctx.fillRect(l, t, unit, 2);
+        if (world.claims[tile + size] !== id) ctx.fillRect(l, t + unit - 2, unit, 2);
+        if (world.claims[tile - 1] !== id) ctx.fillRect(l, t, 2, unit);
+        if (world.claims[tile + 1] !== id) ctx.fillRect(l + unit - 2, t, 2, unit);
+      }
     }
     for (const act of world.divine) {
       const [x, y] = at(act.tile);
@@ -86,25 +93,20 @@ export class Atlas {
       ctx.fillStyle = wear >= 3 ? '#d8b47866' : wear === 2 ? '#c8a56a4a' : '#c8a56a2a';
       ctx.fillRect(x - spread / 2, y - spread / 2, spread, spread);
     }
-    for (const [tile] of world.game) {
+    if (unit >= 8 && layer === 'people') for (const [tile] of world.game) {
       const [x, y] = at(tile);
       circle(x + unit / 3, y - unit / 3, Math.max(1.2, unit / 7), '#93e08a');
     }
-    for (const government of world.governments) {
-      const [x, y] = at(government.tile);
-      ctx.strokeStyle = government.law === 'provision' ? '#a8e6a166' : '#f0d48a66'; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.arc(x, y - .5, unit * 3, 0, Math.PI * 2); ctx.stroke();
-      ctx.strokeStyle = government.law === 'provision' ? '#a8e6a1' : '#f0d48a'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(x, y - .5, 9, 0, Math.PI * 2); ctx.stroke();
-      // The settlement's name sits beside its ring, so a glance at the map says who lives where.
-      if (unit >= 2.5) {
-        const [x, y] = at(government.tile);
-        if (x < 0 || y < 0 || x > width + 120 || y > height) continue;
-        ctx.font = '600 11px ui-monospace, SFMono-Regular, monospace';
-        ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-        ctx.lineWidth = 3; ctx.strokeStyle = '#0b1618cc'; ctx.strokeText(government.name, x + 13, y - .5);
-        ctx.fillStyle = '#f4e7c9'; ctx.fillText(government.name, x + 13, y - .5);
-      }
+    const hour = world.summary.hour, night = hour >= 20 || hour < 5;
+    if (night || hour < 7 || hour >= 18) {
+      ctx.fillStyle = night ? '#0a143049' : '#ffab5a1a'; ctx.fillRect(0, 0, width, height);
+    }
+    const towns = new Set(world.governments.map(g => g.tile));
+    for (const site of world.shelters) {
+      const [x, y] = at(site.tile);
+      if (unit < 6 && !towns.has(site.tile)) {
+        if (site.completed !== null) circle(x, y, 1.8, night ? '#ffd060' : '#bd603b');
+      } else dwelling(ctx, x, y, unit, site.completed !== null, towns.has(site.tile), night);
     }
     for (const shop of world.businesses) {
       if (shop.closed !== null) continue;
@@ -126,10 +128,28 @@ export class Atlas {
     for (const person of world.people) {
       if (person.death) continue;
       const [x, y] = at(person.tile);
-      const fill = layer === 'faiths'
+      const fill = layer === 'generations' ? generationColors[(person.generation - 1) % generationColors.length] : layer === 'faiths'
         ? (person.religion === null ? '#8f9a92' : faithColors[(person.religion - 1) % faithColors.length])
         : person.sick ? '#c9f27f' : layer === 'people' ? '#ffc67a' : '#fff0d2';
-      circle(x, y, anchor === null ? 2.3 : 3.5, fill);
+      const r = layer === 'lands' ? 1.5 : anchor === null ? 3 : 4.5;
+      circle(x, y, r + 1.4, '#192125'); circle(x, y, r, fill);
+    }
+    const labels: { left: number; right: number; y: number }[] = [];
+    if (layer === 'lands') for (const government of world.governments) {
+      const [x, y] = at(government.tile);
+      ctx.strokeStyle = government.law === 'provision' ? '#a8e6a1' : '#f0d48a'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(x, y - .5, 9, 0, Math.PI * 2); ctx.stroke();
+      // The settlement's name sits beside its ring, so a glance at the map says who lives where.
+      if (x < 0 || y < 0 || x > width || y > height) continue;
+      ctx.font = '600 15px ui-monospace, SFMono-Regular, monospace';
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      const length = ctx.measureText(government.name).width;
+      const left = x + length + 16 < width ? x + 13 : x - length - 13;
+      const right = left + length;
+      if (labels.some(box => Math.abs(box.y - y) < 19 && box.left < right + 6 && box.right > left - 6)) continue;
+      labels.push({ left, right, y });
+      ctx.lineWidth = 3; ctx.strokeStyle = '#0b1618cc'; ctx.strokeText(government.name, left, y - .5);
+      ctx.fillStyle = '#f4e7c9'; ctx.fillText(government.name, left, y - .5);
     }
     if (focus !== null) {
       const [x, y] = at(focus);
@@ -145,12 +165,15 @@ export class Atlas {
       if (p > this.#top && p < this.#top + area) { const y = (p - this.#top) * unit + .5; ctx.moveTo(0, y); ctx.lineTo(width, y); }
     }
     ctx.stroke();
-    // Evening and night fall over the island; the map keeps its detail but the light changes.
-    const hour = world.summary.hour;
-    if (hour >= 20 || hour < 5) { ctx.fillStyle = '#0a143066'; ctx.fillRect(0, 0, width, height); }
-    else if (hour < 7 || hour >= 18) { ctx.fillStyle = '#ffab5a1a'; ctx.fillRect(0, 0, width, height); }
     // Looking back through the log dims the whole map, so a past day never reads as today.
     if (world.viewing !== null) { ctx.fillStyle = '#2a1a3a55'; ctx.fillRect(0, 0, width, height); }
+  }
+
+  describe(tile: number, world: Snapshot) {
+    const terrain = ['Ocean', 'Coast', 'Plains', 'Forest', 'Highland'][this.#terrain?.[tile] ?? 0];
+    const town = world.governments[world.claims[tile] - 1];
+    return [town?.name, terrain, (tile % world.size) + ', ' + Math.floor(tile / world.size),
+      'Food ' + world.food.stock[tile], 'Water ' + world.water.stock[tile]].filter(Boolean).join(' · ');
   }
 
   findTile(event: MouseEvent): number | null {

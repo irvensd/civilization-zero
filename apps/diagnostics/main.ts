@@ -1,7 +1,8 @@
+import { sky } from './landscape.ts';
 import { ageAt, HOURS_PER_DAY, HOURS_PER_YEAR } from '../../packages/sim-core/model.ts';
 import type { WorldEvent } from '../../packages/sim-core/model.ts';
 import type { Divine } from '../../packages/sim-core/model.ts';
-import { Atlas, zoomArea } from './atlas.ts';
+import { Atlas, zoomArea, generationColors } from './atlas.ts';
 import type { Layer, Zoom } from './atlas.ts';
 import type { PersonView, Reply, Request, Snapshot } from './protocol.ts';
 import { browserStorage } from './storage.ts';
@@ -24,6 +25,7 @@ const newsButtons = [...document.querySelectorAll<HTMLButtonElement>('button[dat
 const sickList = get('sick-list');
 const deathList = get('death-list');
 const faithList = get('faith-list');
+const population = get<HTMLInputElement>('population');
 const size = get<HTMLSelectElement>('size');
 const powerButtons = [...document.querySelectorAll<HTMLButtonElement>('button[data-power]')];
 const divineStatus = get('divine-status');
@@ -50,14 +52,16 @@ const importFile = get<HTMLInputElement>('import-file');
 const storageStatus = get('storage-status');
 const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
 const legends = {
-  people: 'Yellow dots: people · Green marks: game herds · Brown: worn paths · Dark patches: tired soil · Purple: shelters · Small squares: stalls · Rings: settlements and their land',
+  people: 'Gold dots show people, lime dots show illness. Zoom in for springs, herds and houses. Tap land to recenter.',
+  generations: 'Match dots to the generation key under Follow a person. Colors repeat every five generations.',
+  lands: 'Colored borders mark claimed land. A cluster of roofs marks a settlement with a leader.',
   faiths: 'Dots are colored by faith · Grey: no faith · Same color means the same religion',
   food: 'Green: food available · Orange: running low · Red: empty · Pale dots: people',
   water: 'Blue: water available · Orange: running low · Red: empty · Pale dots: people',
 };
 let world: Snapshot | null = null;
 let layer: Layer = 'people';
-let zoom: Zoom = 'close';
+let zoom: Zoom = 'whole';
 let news: 'latest' | 'milestones' = 'latest';
 let following: number | null = null;
 let place: number | null = null;
@@ -71,7 +75,7 @@ let pendingSave: 'keep' | 'download' | null = null;
 function controls() {
   const locked = busy || playing;
   const viewingPast = world !== null && world.viewing !== null;
-  reset.disabled = seed.disabled = size.disabled = locked;
+  reset.disabled = seed.disabled = size.disabled = population.disabled = locked;
   for (const button of [...buttons, verify]) button.disabled = locked || !world || viewingPast;
   // Signs stay clickable while the world plays; choosing one pauses it.
   for (const button of powerButtons) button.disabled = busy || !world || viewingPast;
@@ -112,10 +116,12 @@ function playStep() {
 function redraw() {
   if (!world) return;
   atlas.draw(world, layer, following, place, trails, zoom);
-  overview.disabled = following === null && place === null;
+  overview.disabled = following === null && place === null && zoom === 'whole';
   const area = zoomArea(world.size, zoom);
   get('marker').textContent = following !== null ? `FOLLOWING PERSON ${following}`
-    : place !== null ? 'NEWS LOCATION' : area >= world.size ? `${world.size} × ${world.size} SQUARES` : `${area} × ${area} OF ${world.size}`;
+    : place !== null ? 'SELECTED LAND' : area >= world.size ? `${world.size} × ${world.size} SQUARES` : `${area} × ${area} OF ${world.size}`;
+  const tile = (following === null ? undefined : world.people[following - 1]?.tile) ?? place;
+  get('tile-info').textContent = tile === null ? 'Tap land to explore' : atlas.describe(tile, world);
   get('map-legend').textContent = legends[layer];
 }
 function setZoom(next: Zoom) {
@@ -193,16 +199,27 @@ function renderPerson() {
     ['Hunger', need(person.hunger)], ['Thirst', need(person.thirst)], ['Tiredness', need(person.fatigue)], ['Plan today', person.plan ? planLabel(person.plan.kind) : 'None'],
     ['Wood carried', String(person.wood)], ['Food carried', String(person.food)], ['Water carried', String(person.water)]]);
   const children = world.people.filter(child => child.parents?.includes(person.id)).map(child => child.id);
-  const key = JSON.stringify([person.id, person.parents, person.partners, children]);
+  const relatives = world.people;
+  const grandparents = [...new Set(person.parents?.flatMap(id => relatives[id - 1].parents ?? []) ?? [])];
+  const siblings = relatives.filter(a => a.id !== person.id && a.parents?.some(id => person.parents?.includes(id))).map(a => a.id);
+  const grandchildren = relatives.filter(a => a.parents?.some(id => children.includes(id))).map(a => a.id);
+  const key = JSON.stringify([person.id, person.partners, relatives.length, world.summary.deaths]);
   if (familyKey === key) return;
   familyKey = key;
   const family = get('person-family'); family.replaceChildren();
-  const groups: [string, number[]][] = [['Parents', person.parents ?? []], ['Partners', person.partners], ['Children', children]];
+  const groups: [string, number[]][] = [
+    ['Grandparents', grandparents], ['Parents', person.parents ?? []], ['Siblings', siblings],
+    ['Partners', person.partners], ['Children', children], ['Grandchildren', grandchildren],
+  ];
+  if (!groups.some(([, ids]) => ids.length)) family.textContent = 'No family connections recorded yet.';
   for (const [label, ids] of groups) {
     if (!ids.length) continue;
-    const prefix = document.createElement('span'); prefix.textContent = `${label}:`; family.append(prefix);
+    const prefix = document.createElement('span'); prefix.textContent = label; family.append(prefix);
     for (const id of ids) {
-      const button = document.createElement('button'); button.type = 'button'; button.textContent = `Person ${id}`;
+      const button = document.createElement('button'); button.type = 'button';
+      const relative = relatives[id - 1];
+      button.textContent = relative.name + (relative.death ? ' †' : '');
+      button.title = 'Generation ' + relative.generation + (relative.death ? ' · died on day ' + (Math.floor(relative.death.tick / HOURS_PER_DAY) + 1) : ' · living');
       button.addEventListener('click', () => { follow(id); picker.focus({ preventScroll: true }); }); family.append(button);
     }
   }
@@ -376,7 +393,10 @@ function update(snapshot: Snapshot) {
     picker.length = 1; optionsCount = 0;
     familyKey = '';
   }
+  if (world?.viewing !== snapshot.viewing) trails.clear();
+  if (following !== null && !snapshot.people[following - 1]) following = null;
   world = snapshot;
+  renderSky(snapshot);
   const { summary } = world;
   if (snapshot.terrain || snapshot.viewing === null) { trends.sample(snapshot); trends.draw(); }
   for (const person of snapshot.people) {
@@ -389,8 +409,9 @@ function update(snapshot: Snapshot) {
   for (const event of snapshot.latest) {
     if (event.kind === 'sign' && event.seq > lastSign) { lastSign = event.seq; pendingSign = headline(event); }
   }
-  storyDay.max = String(Math.max(1, summary.day));
-  if (!storyDay.dataset.touched || Number(storyDay.value) > summary.day) storyDay.value = String(Math.max(1, summary.day));
+  const absoluteDay = 1 + Math.floor(summary.tick / HOURS_PER_DAY);
+  storyDay.max = String(absoluteDay);
+  if (!storyDay.dataset.touched || Number(storyDay.value) > absoluteDay) storyDay.value = String(absoluteDay);
   // The rewind slider only offers the moments a full world state was kept, never arbitrary hours.
   const live = liveNow(snapshot);
   const shown = viewingNow(snapshot);
@@ -401,12 +422,36 @@ function update(snapshot: Snapshot) {
   rewindLabel.textContent = shown >= live ? 'now' : `day ${Math.floor(shown / HOURS_PER_DAY) + 1} of day ${Math.floor(live / HOURS_PER_DAY) + 1} · looking back`;
   for (const key of ['living', 'deaths', 'births', 'shelters', 'sick', 'supplied', 'businesses', 'fights', 'females', 'males', 'technologies', 'governments', 'religions', 'believers', 'game', 'generation', 'tick'] as const) get(key).textContent = String(summary[key]);
   get('season').textContent = summary.season.charAt(0).toUpperCase() + summary.season.slice(1);
-  get('map-caption').textContent = `MAP ${world.seed}`;
+  get('map-caption').textContent = 'MAP ' + world.seed + ' · ' + summary.season.toUpperCase() + ' / Y' + summary.year;
+  get('vitals').textContent = summary.living + ' / ' + summary.populationLimit + ' alive · ' + summary.births + ' births · ' + summary.deaths + ' deaths';
+  if (snapshot.terrain) { population.value = String(summary.populationLimit); size.value = String(snapshot.size); seed.value = String(snapshot.seed); }
   get('date').textContent = `${summary.season.charAt(0).toUpperCase() + summary.season.slice(1)}, year ${summary.year}, day ${summary.day}, ${String(summary.hour).padStart(2, '0')}:00`;
-  get('limit').hidden = !summary.recordLimit;
+  get('limit').hidden = !summary.atCapacity;
+  if (snapshot.terrain || optionsCount !== world.people.length || get('cohorts').dataset.deaths !== String(summary.deaths)) {
+    const cohorts = get('cohorts'); cohorts.replaceChildren(); cohorts.dataset.deaths = String(summary.deaths);
+    const counts = new Map<number, { total: number; living: number; first: number }>();
+    for (const a of world.people) {
+      const count = counts.get(a.generation) ?? { total: 0, living: 0, first: a.id };
+      count.total++;
+      if (!a.death) {
+        if (count.living === 0) count.first = a.id;
+        count.living++;
+      }
+      counts.set(a.generation, count);
+    }
+    for (const [generation, count] of counts) {
+      const button = document.createElement('button');
+      button.style.borderLeft = '4px solid ' + generationColors[(generation - 1) % generationColors.length];
+      button.textContent = 'Gen ' + generation + ' · ' + count.living + ' of ' + count.total + ' alive';
+      button.onclick = () => { follow(count.first); setLayer('generations'); };
+      cohorts.append(button);
+    }
+  }
+  if (optionsCount > world.people.length) { picker.length = 1; optionsCount = 0; }
   get('digest').textContent = world.digest;
   for (let i = optionsCount; i < world.people.length; i++) picker.add(new Option(world.people[i].name, String(world.people[i].id)));
   optionsCount = world.people.length;
+  picker.value = following === null ? '' : String(following);
   redraw(); renderPerson(); renderPeople(); renderDivine(); renderStory(); renderTrends(); renderNews(Boolean(snapshot.terrain));
 }
 
@@ -499,7 +544,8 @@ play.addEventListener('click', () => {
 });
 rewindSlider.addEventListener('change', () => {
   if (!world) return;
-  const tick = Number(rewindSlider.value);
+  const chosen = Number(rewindSlider.value);
+  const tick = [...world.history, liveNow(world)].reduce((a, b) => Math.abs(a - chosen) <= Math.abs(b - chosen) ? a : b);
   if (!Number.isFinite(tick)) return;
   stop();
   request({ command: 'rewind', tick }, `Looking back to day ${Math.floor(tick / HOURS_PER_DAY) + 1}…`);
@@ -540,11 +586,23 @@ document.addEventListener('visibilitychange', () => {
     if (!playing && world) { playing = true; report('Playing…'); controls(); playStep(); }
   }
 });
-get('config').addEventListener('submit', event => { event.preventDefault(); stop(); request({ command: 'new', seed: seed.valueAsNumber, size: Number(size.value) }, 'Making a new island…'); });
+get('config').addEventListener('submit', event => { event.preventDefault(); stop(); request({ command: 'new', populationLimit: population.valueAsNumber, seed: seed.valueAsNumber, size: Number(size.value) }, 'Making a new island…'); });
 for (const button of buttons) button.addEventListener('click', () => request({ command: 'advance', ticks: Number(button.dataset.ticks) }, 'Skipping ahead…'));
 verify.addEventListener('click', () => request({ command: 'verify' }, 'Replaying from the very start…'));
 picker.addEventListener('change', () => follow(picker.value ? Number(picker.value) : null));
-overview.addEventListener('click', () => follow(null));
+overview.addEventListener('click', () => { follow(null); setZoom('whole'); });
+const weather = get('weather');
+weather.addEventListener('click', () => {
+  const hidden = !get('sky').hidden;
+  get('sky').hidden = hidden;
+  weather.setAttribute('aria-pressed', String(!hidden));
+  if (world) renderSky(world);
+});
+function renderSky(snapshot: Snapshot) {
+  const condition = sky(snapshot.seed, snapshot.summary);
+  get('sky').className = condition.toLowerCase();
+  weather.textContent = get('sky').hidden ? 'Weather off' : 'Weather · ' + condition;
+}
 atlas.canvas.addEventListener('click', event => {
   if (!world) return;
   if (armed !== null) {
@@ -557,7 +615,10 @@ atlas.canvas.addEventListener('click', event => {
   }
   const id = atlas.findPerson(event, world);
   if (id !== null) { follow(id); get('follow-title').scrollIntoView({ block: 'nearest' }); return; }
-  report('Choose Rain, Bounty, Blight or Omen first, then tap the map.');
+  const tile = atlas.findTile(event);
+  if (tile === null) return;
+  follow(null); place = tile;
+  setZoom(zoom === 'whole' ? 'close' : zoom);
 });
 for (const button of powerButtons) button.addEventListener('click', () => {
   if (playing) stop('Paused for a sign.');
@@ -576,4 +637,4 @@ for (const button of newsButtons) button.addEventListener('click', () => {
   renderNews(true);
 });
 storyDay.addEventListener('input', () => { storyDay.dataset.touched = 'yes'; renderStory(); });
-request({ command: 'new', seed: seed.valueAsNumber, size: Number(size.value) }, 'Making the island…');
+request({ command: 'new', populationLimit: population.valueAsNumber, seed: seed.valueAsNumber, size: Number(size.value) }, 'Making the island…');

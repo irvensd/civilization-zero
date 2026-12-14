@@ -1,4 +1,4 @@
-import { ADULT_AGE, BIRTH_INTERVAL, HOURS_PER_DAY, HOURS_PER_YEAR, MAX_HEALTH, PEOPLE_LIMIT, SHELTER_WOOD, ageAt, partnerCapacity, personName } from './model.ts';
+import { ADULT_AGE, BIRTH_INTERVAL, HOURS_PER_DAY, HOURS_PER_YEAR, MAX_HEALTH, SHELTER_WOOD, ageAt, partnerCapacity, personName } from './model.ts';
 import type { Agent, EventFact, Intent, Resource, Shelter, State } from './model.ts';
 import { mix32 } from './random.ts';
 import { neighbors } from './spatial.ts';
@@ -98,6 +98,7 @@ const pairArea = (state: State, site: Shelter) => {
 export function visitFamilies(state: State, live: Agent[], tick: number, emit: (fact: EventFact) => void): void {
   if (tick % HOURS_PER_DAY || !state.shelters.length) return;
   const people = bucket(live);
+  let available = state.config.populationLimit - live.reduce((n, a) => n + Number(!a.death), 0);
   const assigned = new Map<number, number>();
   for (const person of live) {
     if (person.death || person.home === null) continue;
@@ -128,7 +129,7 @@ export function visitFamilies(state: State, live: Agent[], tick: number, emit: (
     // Births need a living mother and father who both live here and have supplies.
     const near = new Set(nearby.map(a => a.id));
     for (const mother of nearby) {
-      if (residents >= 8 || state.agents.length >= PEOPLE_LIMIT || mother.sex !== 'female') continue;
+      if (residents >= 8 || available <= 0 || mother.sex !== 'female') continue;
       if (mother.home !== site.tile || !mother.partners.length || mother.pairedAt === null || tick - mother.pairedAt < 30 * HOURS_PER_DAY) continue;
       if (mother.lastBirth !== null && tick - mother.lastBirth < BIRTH_INTERVAL) continue;
       if (!(mother.food >= 2 && mother.water >= 2 && canStartFamily(mother, tick))) continue;
@@ -143,6 +144,14 @@ export function visitFamilies(state: State, live: Agent[], tick: number, emit: (
       const inherit = (a: number, b: number, offset: number) => Math.max(0, Math.min(100, Math.floor((a + b) / 2) + offset));
       mother.food--; father.water--;
       mother.lastBirth = tick;
+      available--;
+      // Parents pass on recent resource locations, never inventory or personal visits.
+      const memory: Agent['memory'] = [];
+      for (const record of [...mother.memory, ...father.memory].sort((a, b) => b.seen - a.seen || a.tile - b.tile)) {
+        if ((!record.waterSource && !record.food) || memory.some(item => item.tile === record.tile)) continue;
+        memory.push({ ...record, visits: 0 });
+        if (memory.length === 4) break;
+      }
       state.agents.push({ id, name: personName(id), tile: site.tile,
         sex: mutation & 1 ? 'male' : 'female',
         religion: mother.religion,
@@ -154,7 +163,7 @@ export function visitFamilies(state: State, live: Agent[], tick: number, emit: (
         hunger: 0, thirst: 0, fatigue: 0, health: MAX_HEALTH, food: 1, water: 1, wood: 0,
         sick: 0, severity: 0, lastFight: null, grudge: null,
         born: tick, initialAge: 0, generation, parents, partners: [], pairedAt: null, lastBirth: null,
-        home: site.tile, goal: null, discoveries: 0, memory: [], decision: null, death: null, plan: null });
+        home: site.tile, goal: null, discoveries: memory.length, memory, decision: null, death: null, plan: null });
       residents++;
       emit({ kind: 'birth', agent: id, tile: site.tile, parents, generation });
     }
