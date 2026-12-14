@@ -2,7 +2,7 @@ import type { GodCommand, GodState } from './authority.ts';
 import type { Social } from './personality.ts';
 import { mix32 } from './random.ts';
 
-export const VERSIONS = Object.freeze({ schema: 12, rules: 12, generator: 9, random: 1 });
+export const VERSIONS = Object.freeze({ schema: 13, rules: 13, generator: 9, random: 1 });
 export const HOURS_PER_DAY = 24;
 export const DAYS_PER_YEAR = 365;
 export const HOURS_PER_YEAR = HOURS_PER_DAY * DAYS_PER_YEAR;
@@ -173,7 +173,6 @@ export function gameCapacity(terrain: number): number {
   return terrain === LAND.forest ? GAME_LIMIT : terrain === LAND.plains ? 3 : terrain === LAND.coast ? 2 : terrain === LAND.highland ? 1 : 0;
 }
 export function woodCapacity(terrain: number): number { return terrain === LAND.forest ? 6 : terrain === LAND.plains ? 2 : 0; }
-export const personName = (id: number) => `Person ${id}`;
 export const otherResource = (resource: Resource): Resource => resource === 'food' ? 'water' : 'food';
 /** Monogamous at low openness, up to three partners at high openness. */
 export function partnerCapacity(openness: number): number { return 1 + Math.floor(Math.max(0, Math.min(100, openness)) / 40); }

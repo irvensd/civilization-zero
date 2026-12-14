@@ -1,3 +1,4 @@
+import { upgradeNames } from '../sim-core/names.ts';
 import { readCommand } from '../sim-core/authority.ts';
 import { BOND_LIMIT, MEMORY_SLOTS, MOMENTS, personality } from '../sim-core/personality.ts';
 import type { Social } from '../sim-core/personality.ts';
@@ -218,7 +219,8 @@ export async function decodeSave(text: string): Promise<State> {
   const versions = object(envelope.versions, 'versions');
   const legacy = versions.schema === 10 && versions.rules === 10;
   const prior = legacy || (versions.schema === 11 && versions.rules === 11);
-  const expected = prior ? { ...VERSIONS, schema: versions.schema, rules: versions.rules } : VERSIONS;
+  const upgrade = prior || (versions.schema === 12 && versions.rules === 12);
+  const expected = upgrade ? { ...VERSIONS, schema: versions.schema, rules: versions.rules } : VERSIONS;
   for (const [key, v] of Object.entries(expected)) {
     if (versions[key] !== v) throw new Error(`Incompatible checkpoint ${key} version`);
   }
@@ -421,5 +423,6 @@ export async function decodeSave(text: string): Promise<State> {
     const old = { ...payload, config: oldConfig, agents: payload.agents.map(previous), archive: payload.archive.map(previous) };
     if (await digestOf([expected, old]) !== envelope.digest) throw new Error('Checkpoint digest mismatch');
   } else if (await digestOf([expected, canonicalPayload(state)]) !== envelope.digest) throw new Error('Checkpoint digest mismatch');
+  if (upgrade) upgradeNames(state);
   return state;
 }

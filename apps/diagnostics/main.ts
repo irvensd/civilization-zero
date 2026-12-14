@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { human, appearance, activity } from './humans.ts';
 import credits from './credits.txt?raw';
 import { cover, decorate, icon } from './art.ts';
 import { profile, strongest } from './relationships.ts';
@@ -17,7 +18,10 @@ import { Trends, TREND_COLORS, TREND_KEYS, TREND_LABELS } from './trends.ts';
 function get<T extends HTMLElement = HTMLElement>(id: string): T { return document.getElementById(id) as T; }
 decorate();
 get('credits').textContent = credits;
-const atlas = new Atlas(get<HTMLCanvasElement>('map'));
+const atlas = new Atlas(get<HTMLCanvasElement>('map'),get<HTMLCanvasElement>('humans'));
+const motion = matchMedia('(prefers-reduced-motion: reduce)');
+atlas.reduced = motion.matches;
+motion.onchange = () => { atlas.reduced = motion.matches; redraw(); };
 const status = get('status');
 const seed = get<HTMLInputElement>('seed');
 const reset = get<HTMLButtonElement>('reset');
@@ -57,7 +61,7 @@ const storageStatus = get('storage-status');
 const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
 const legends = {
   bonds: 'Solid mint lines show trust. Dashed coral lines show rivals. Pale lines mark acquaintances. Select a person to see their view.',
-  people: 'Gold dots show people, lime dots show illness. Zoom in for springs, herds and houses. Tap land to recenter.',
+  people: 'Zoom in to watch named residents. Gold dots mark people from afar. Lime dots mean illness. Tap land to recenter.',
   generations: 'Match dots to the generation key under Follow a person. Colors repeat every five generations.',
   lands: 'Colored borders mark claimed land. A cluster of roofs marks a settlement with a leader.',
   faiths: 'Dots are colored by faith · Grey: no faith · Same color means the same religion',
@@ -81,7 +85,7 @@ let pendingSave: 'keep' | 'download' | null = null;
 let queued: Request | null = null;
 const tools = godTools({
   atlas, redraw, world: () => world, selected: () => following, follow, layer:setLayer,
-  focus: () => { if (zoom !== 'detail') setZoom('closer'); },
+  focus: () => setZoom('street'), fit: () => setZoom('whole'),
   pause: () => { if (playing) stop(); hideMobile(); },
   report, send: command => { if (busy) queued = command; else request(command); },
 });
@@ -129,12 +133,16 @@ function request(message: Request, label?: string) {
 }
 function stop(text?: string) {
   playing = false;
+  atlas.crowd.duration = 165;
   clearTimeout(timer);
   if (text) report(text);
   controls();
 }
 function playStep() {
-  if (playing && !busy) request({ command: 'advance', ticks: 3 * speed });
+  if (playing && !busy) {
+    atlas.crowd.duration = Math.floor(420/speed);
+    request({ command:'advance', ticks:1 });
+  }
 }
 function redraw() {
   if (!world) return;
@@ -147,16 +155,33 @@ function redraw() {
     get<HTMLButtonElement>('rival').disabled = !strongest(world.people, -1);
   }
   atlas.draw(world, layer, following, place, trails, zoom);
+  get('camera').lastChild!.textContent = zoom === 'whole' ? 'Meet people' : 'Island view';
+  get('show-names').hidden = !atlas.animated;
+  scheduleFrame();
   get('locate').hidden = zoom === 'whole';
   if (zoom !== 'whole') atlas.locator(get<HTMLCanvasElement>('mini'));
   overview.disabled = following === null && place === null && zoom === 'whole';
-  get<HTMLButtonElement>('zoom-in').disabled = zoom === 'detail';
+  get<HTMLButtonElement>('zoom-in').disabled = zoom === 'street';
   get<HTMLButtonElement>('zoom-out').disabled = zoom === 'whole';
   get('inspect').hidden = following === null && place === null;
-  get('marker').textContent = following !== null ? world.people[following-1]?.name ?? 'Person ' + following : 'Land';
+  get('marker').textContent = following !== null ? named(following) : 'Land';
   const tile = (following === null ? undefined : world.people[following - 1]?.tile) ?? place;
   get('tile-info').textContent = tile === null ? 'Tap land to explore' : atlas.describe(tile, world);
   get('map-legend').textContent = legends[layer];
+}
+let frame = 0, lastFrame = 0;
+function scheduleFrame() {
+  if (frame || !atlas.animated || atlas.reduced || !world || world.viewing !== null) return;
+  frame = requestAnimationFrame(now => {
+    frame = 0;
+    if (!world || !atlas.animated) return;
+    if (now - lastFrame >= 30) {
+      lastFrame = now;
+      if (following !== null && atlas.crowd.travelling) atlas.draw(world,layer,following,place,trails,zoom);
+      else atlas.animate(now);
+    }
+    scheduleFrame();
+  });
 }
 function setZoom(next: Zoom) {
   zoom = next;
@@ -183,9 +208,14 @@ function follow(id: number | null) {
   renderPerson();
   renderStory();
 }
+const named = (id?: number) => world?.people[(id ?? 0)-1]?.name ?? 'Someone';
 function why(person: PersonView): string {
   const { decision: d, death, sick } = person;
   if (death) return `${person.name} died of ${cause(death.cause)} on day ${Math.floor(death.tick / HOURS_PER_DAY) + 1}.`;
+  if (world?.god?.controlled === person.id) {
+    if (!d || d.kind === 'wait') return 'Waiting for your orders.';
+    if (d.outcome === 'applied') return 'Under your control. Choose the next action or release them to act freely.';
+  }
   if (sick) return `${person.name} is ill and resting whenever they safely can.`;
   if (!d) return person.parents ? 'Just born. They start with food and water from their parents.' : 'Just arrived. Press Play to see what they do.';
   const resource = d.resource === 'water' ? 'drinking water' : 'food';
@@ -205,11 +235,11 @@ function why(person: PersonView): string {
     case 'gather': return `Gathering ${resource} so they have some for later.`;
     case 'consume': return `${d.resource === 'water' ? 'Drinking' : 'Eating'} because they were ${reason}.`;
     case 'rest': return d.reason === 'illness' ? 'Resting to recover from illness.' : 'Resting because they were tired.';
-    case 'share': return `Gave ${resource} to Person ${d.target}, who needed it.`;
+    case 'share': return `Gave ${resource} to ${named(d.target)}, who needed it.`;
     case 'collect-wood': return 'Collecting wood to help build a shelter.';
     case 'build': return 'Contributed wood to a shared shelter.';
-    case 'attack': return d.reason === 'revenge' ? `Fighting Person ${d.target} back after a robbery.` :
-      `Fighting Person ${d.target} for ${resource} out of desperation.`;
+    case 'attack': return d.reason === 'revenge' ? `Fighting ${named(d.target)} back after a robbery.` :
+      `Fighting ${named(d.target)} for ${resource} out of desperation.`;
     case 'trade': return `Buys ${resource} at a neighbor's stall.`;
     case 'steal': return `Stealing ${resource} from an unguarded stall out of desperation.`;
     case 'stock': return `Stocking their own stall with ${resource}.`;
@@ -228,6 +258,11 @@ function renderPerson() {
   const person = world && following !== null ? world.people[following - 1] : undefined;
   get('person-card').hidden = !person;
   if (!person || !world) return;
+  const portrait = get<HTMLCanvasElement>('portrait').getContext('2d')!;
+  portrait.clearRect(0,0,144,144);
+  human(portrait,person,appearance(world.seed,person,world.summary.tick),72,161,142,1,1,false,true);
+  get('resident-name').textContent = person.name;
+  get('activity').textContent = activity(person,world.god?.controlled===person.id);
   const age = ageAt(person, person.death?.tick ?? world.summary.tick);
   const years = Math.floor(age / HOURS_PER_YEAR);
   const days = Math.floor(age / HOURS_PER_DAY);
@@ -238,7 +273,7 @@ function renderPerson() {
     ['Hunger', need(person.hunger)], ['Thirst', need(person.thirst)], ['Tiredness', need(person.fatigue)], ['Plan today', person.plan ? planLabel(person.plan.kind) : 'None'],
     ['Wood carried', String(person.wood)], ['Food carried', String(person.food)], ['Water carried', String(person.water)]]);
   const social = get('person-social');
-  const keySocial = JSON.stringify([person.id, person.social, world.summary.deaths,
+  const keySocial = JSON.stringify([person.id, person.social, world.summary.deaths, person.social.bonds.map(b=>named(b.id)),
     person.social.bonds.map(b => world!.people[b.id - 1].social.bonds.find(r => r.id === person.id)?.trust)]);
   if (keySocial !== social.dataset.key) {
     profile(social, person, world.people, id => { follow(id); setLayer('bonds'); });
@@ -275,31 +310,31 @@ function cause(value: string): string {
 }
 function headline(event: WorldEvent) {
   switch (event.kind) {
-    case 'death': return `Person ${event.agent} died of ${cause(event.cause)}.`;
-    case 'shared': return `Person ${event.agent} shared ${event.resource} with Person ${event.recipient}.`;
-    case 'birth': return `Person ${event.agent} was born to People ${event.parents.join(' and ')} (generation ${event.generation}).`;
-    case 'family-formed': return `People ${event.agent} and ${event.partner} formed a household.`;
+    case 'death': return `${named(event.agent)} died of ${cause(event.cause)}.`;
+    case 'shared': return `${named(event.agent)} shared ${event.resource} with ${named(event.recipient)}.`;
+    case 'birth': return `${named(event.agent)} was born to ${event.parents.map(named).join(' and ')} (generation ${event.generation}).`;
+    case 'family-formed': return `${named(event.agent)} and ${named(event.partner)} formed a household.`;
     case 'shelter-built': return `${event.builders.length} people finished building a shelter together.`;
-    case 'resource-depleted': return `Person ${event.agent} took the last ${event.resource} from a spot.`;
-    case 'resource-discovered': return `Person ${event.agent} found ${event.resource === 'water' ? 'drinking water' : 'food'}.`;
+    case 'resource-depleted': return `${named(event.agent)} took the last ${event.resource} from a spot.`;
+    case 'resource-discovered': return `${named(event.agent)} found ${event.resource === 'water' ? 'drinking water' : 'food'}.`;
     case 'fight': return event.motive === 'revenge'
-      ? `Person ${event.agent} fought Person ${event.target} for revenge; Person ${event.winner} won.`
-      : `Person ${event.agent} attacked Person ${event.target} for ${event.resource}; Person ${event.winner} won.`;
-    case 'theft': return `Person ${event.agent} stole ${event.resource} from Person ${event.owner}'s stall.`;
-    case 'fell-ill': return `Person ${event.agent} fell ill.`;
-    case 'business-opened': return `Person ${event.agent} opened a ${event.good} stall.`;
+      ? `${named(event.agent)} fought ${named(event.target)} for revenge; ${named(event.winner)} won.`
+      : `${named(event.agent)} attacked ${named(event.target)} for ${event.resource}; ${named(event.winner)} won.`;
+    case 'theft': return `${named(event.agent)} stole ${event.resource} from ${named(event.owner)}'s stall.`;
+    case 'fell-ill': return `${named(event.agent)} fell ill.`;
+    case 'business-opened': return `${named(event.agent)} opened a ${event.good} stall.`;
     case 'business-closed': return `A ${event.good} stall closed (${event.why === 'no-customers' ? 'no customers' : 'its owner died'}).`;
-    case 'business-inherited': return `Person ${event.agent} took over Person ${event.from}'s ${event.good} stall.`;
-    case 'trade': return `Person ${event.agent} bought ${event.resource} from Person ${event.owner}'s stall.`;
-    case 'tech-discovered': return `Person ${event.agent} worked out ${event.tech}.`;
-    case 'religion-founded': return `Person ${event.agent} made up a new faith: ${event.name}.`;
-    case 'converted': return `Person ${event.agent} joined ${event.name}.`;
+    case 'business-inherited': return `${named(event.agent)} took over ${named(event.from)}'s ${event.good} stall.`;
+    case 'trade': return `${named(event.agent)} bought ${event.resource} from ${named(event.owner)}'s stall.`;
+    case 'tech-discovered': return `${named(event.agent)} worked out ${event.tech}.`;
+    case 'religion-founded': return `${named(event.agent)} made up a new faith: ${event.name}.`;
+    case 'converted': return `${named(event.agent)} joined ${event.name}.`;
     case 'miracle': return event.message;
     case 'sign': return event.power === 'omen' ? 'A sign appeared in the sky. Nobody is told what it means.'
       : event.power === 'rain' ? `Rain fell across the region (${event.water > 0 ? '+' : ''}${event.water} water).`
       : event.power === 'bounty' ? `The land yielded more food (${event.food > 0 ? '+' : ''}${event.food} food).`
       : `A blight struck the region (${event.food} food).`;
-    case 'government-formed': return `A settlement chose Person ${event.agent} as its leader and adopted a rule of ${event.law === 'provision' ? 'sharing food with the needy' : 'shelter first'}.`;
+    case 'government-formed': return `A settlement chose ${named(event.agent)} as its leader and adopted a rule of ${event.law === 'provision' ? 'sharing food with the needy' : 'shelter first'}.`;
   }
 }
 function renderNews(force = false) {
@@ -388,7 +423,7 @@ function renderStory() {
   const stalls = home === null ? 0 : snapshot.businesses.filter(shop => shop.closed === null && shop.tile === home).length;
   writeReadings(storySettlement, [
     ['Home', home === null ? 'None' : `Shelter at square ${home}`],
-    ['Leader', government ? `Person ${government.leader}` : 'None'],
+    ['Leader', government ? `${named(government.leader)}` : 'None'],
     ['Rule', government ? government.law === 'provision' ? 'Provision' : 'Shelter first' : 'None'],
     ['Residents', String(residents)],
     ['Stalls', String(stalls)],
@@ -421,11 +456,12 @@ function renderTrends() {
 }
 function update(snapshot: Snapshot) {
   if (snapshot.fresh) {
-    following = place = null;
-    zoom = 'whole';
+    place = null;
+    following = snapshot.summary.tick===0 && !snapshot.people[25]?.death ? 26 : null;
+    zoom = following ? 'street' : 'whole';
     layer = 'people';
     for (const btn of layerButtons) btn.setAttribute('aria-pressed',String(btn.dataset.layer === layer));
-    page('summary',false);
+    page(following ? 'characters' : 'summary',false);
     hideMobile();
     get<HTMLDialogElement>('worlds').close();
     cover(get<HTMLCanvasElement>('cover'), snapshot.seed);
@@ -445,6 +481,9 @@ function update(snapshot: Snapshot) {
   if (world?.viewing !== snapshot.viewing) { trails.clear(); listKey=''; }
 
   if (following !== null && !snapshot.people[following - 1]) following = null;
+  if (snapshot.feedback && world && snapshot.people.some((a,i)=>world!.people[i]?.name !== a.name)) {
+    familyKey = ''; listKey = ''; delete get('person-social').dataset.key;
+  }
   world = snapshot;
   renderSky(snapshot);
   const { summary } = world;
@@ -539,7 +578,7 @@ worker.onmessage = ({ data }: MessageEvent<Reply>) => {
   if (pendingSign) { report(pendingSign); pendingSign = null; controls(); return; }
   if (data.viewing !== null) { report(`Looking back at day ${Math.floor(data.viewing / HOURS_PER_DAY) + 1}. Press Return to now.`); controls(); return; }
   if (playing) {
-    report('Playing'); controls(); timer = setTimeout(playStep, 120);
+    report('Playing'); controls(); timer = setTimeout(playStep, 485/speed);
   } else { report(data.summary.tick ? 'Paused. Press Play to keep going.' : 'Ready. Press Play to start.'); controls(); }
 };
 
@@ -662,7 +701,21 @@ get('see-bonds').onclick = () => {
   setLayer('bonds'); setZoom('closer');
   hideMobile();
 };
-picker.addEventListener('change', () => follow(picker.value ? Number(picker.value) : null));
+picker.addEventListener('change', () => {
+  follow(picker.value ? Number(picker.value) : null);
+  if (following) { setLayer('people'); setZoom('street'); hideMobile(); }
+});
+get('show-names').onclick = () => {
+  atlas.names = !atlas.names;
+  get('show-names').setAttribute('aria-pressed',String(atlas.names)); redraw();
+};
+get('camera').onclick = () => {
+  if (!world) return;
+  if (zoom !== 'whole') { overview.click(); return; }
+  tools.cancel();
+  const a = world.people.find(p=>p.id === (world?.god?.controlled ?? 26) && !p.death) ?? world.people.find(p=>!p.death);
+  if (a) { follow(a.id); setLayer('people'); setZoom('street'); if (!phone.matches) page('characters'); }
+};
 overview.addEventListener('click', () => { follow(null); setZoom('whole'); });
 const weather = get('weather');
 weather.addEventListener('click', () => {
@@ -684,7 +737,7 @@ atlas.canvas.addEventListener('click', event => {
   const id = atlas.findPerson(event, world);
   if (id !== null) {
     follow(id);
-    if (!tools.activatePerson()) { if (zoom === 'whole') setZoom('close'); page('characters'); }
+    if (!tools.activatePerson()) { setZoom('street'); page('characters'); }
     else if (!phone.matches && !document.body.classList.contains('collapsed')) page('characters');
     return;
   }
@@ -859,10 +912,10 @@ atlas.canvas.onpointermove=e=>{
     dragged=true;atlas.pan(dx,dy);drag.x=e.clientX;drag.y=e.clientY;redraw();return;
   }
   if (tools.painting) { tools.move(e); return; }
-  if (e.pointerType!=='mouse' || playing) return;
+  if (e.pointerType!=='mouse') return;
   const tile=atlas.findTile(e), id=tools.targeting ? null : atlas.findPerson(e,world);
-  if (id===null && tile===null) return;
-  hover.textContent=id===null?atlas.describe(tile!,world):world.people[id-1].name+' · Click to follow';
+  if (id===null && (tile===null || playing)) return;
+  hover.textContent=id===null?atlas.describe(tile!,world):world.people[id-1].name+' · '+activity(world.people[id-1],world.god?.controlled===id);
   hover.hidden=false;
   const box=atlas.canvas.getBoundingClientRect();
   hover.style.left=Math.min(box.width-hover.offsetWidth-10,e.clientX-box.left+16)+'px';

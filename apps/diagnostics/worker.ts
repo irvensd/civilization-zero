@@ -42,7 +42,7 @@ async function publish(world: Simulation, fresh = false, view: { state: WorldSta
   send({ type: 'snapshot', summary, digest: await stateDigest(state), seed: state.config.seed,
     size: state.config.size, people: state.agents.map(({ memory, goal, discoveries, ...person }) => person), latest, milestones,
     food: { stock: state.grid.food, capacity: state.grid.foodCap }, water: { stock: state.grid.water, capacity: state.grid.waterCap },
-    claims: state.grid.claims, shelters: state.shelters, businesses: state.businesses, governments: state.governments, religions: state.religions, signs: state.signs,
+    wood: state.grid.wood, claims: state.grid.claims, shelters: state.shelters, businesses: state.businesses, governments: state.governments, religions: state.religions, signs: state.signs,
     chronicle: state.chronicle.slice(-400), paths: sparse(state.grid.paths, 1), soil: sparse(state.grid.soil, 2), game: sparse(state.grid.game, 3),
     fresh, god: state.god, canUndo: world.canUndo, feedback,
     divine: state.divine.slice(-8).flatMap((act): WorldState['divine'] => {

@@ -1,5 +1,6 @@
+import { personName } from './names.ts';
 import { integer, object } from './config.ts';
-import { DIVINE_POWERS, HOURS_PER_YEAR, LAND, LOAD_LIMIT, MAX_HEALTH, RELIGION_LIMIT, SEXES, TECHS, gameCapacity, personName, woodCapacity } from './model.ts';
+import { DIVINE_POWERS, HOURS_PER_YEAR, LAND, LOAD_LIMIT, MAX_HEALTH, RELIGION_LIMIT, SEXES, TECHS, gameCapacity, woodCapacity } from './model.ts';
 import type { Agent, Divine, Intent, Sex, State } from './model.ts';
 import { personality } from './personality.ts';
 import { mix32 } from './random.ts';
@@ -173,7 +174,7 @@ export function intervene(state: State, cmd: Exclude<GodCommand, { type: 'sign' 
   if (cmd.type === 'create') {
     if (id !== agents.length + 1) throw new Error('Invalid new person ID.');
     const roll = (salt: number) => mix32(config.seed ^ Math.imul(id, 0x9e3779b1) ^ salt) % 101;
-    const a: Agent = { id, tile: cmd.tile, name: personName(id), sex: cmd.sex, social: personality(config.seed, id),
+    const a: Agent = { id, tile: cmd.tile, name: personName(id, config.seed, cmd.sex), sex: cmd.sex, social: personality(config.seed, id),
       curiosity: roll(5), thrift: roll(6), temper: roll(7), genius: roll(8), openness: roll(9), religion: null,
       hunger: 0, thirst: 0, fatigue: 0, health: MAX_HEALTH, food: 0, water: 0, wood: 0, sick: 0, severity: 0,
       lastFight: null, grudge: null, goal: null, discoveries: 0, memory: [], decision: null, death: null, born: tick,

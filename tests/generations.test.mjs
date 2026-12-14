@@ -38,6 +38,7 @@ test('a third-generation birth past 512 retains archived ancestors, resource kno
   assert.deepEqual(birth.parents, [511, 512]);
   const child = sim.inspect(513);
   assert.equal(child.generation, 3);
+  assert.match(child.name, /^[A-Z][a-z]+ [A-Z][a-z]+$/);
   assert(child.memory.length && child.memory.length <= 4);
   assert(child.memory.every(record => record.visits === 0));
   assert.equal(sim.summary().living, 3);

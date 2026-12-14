@@ -113,3 +113,27 @@
   #gifts svg{width:18px;height:18px}
   #marker{max-width:90px}
 }
+
+#humans{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#life-tools{position:absolute;right:var(--gutter);top:17px;padding:3px;border-radius:11px;display:flex;gap:2px}
+#life-tools button{font-size:12px;padding:6px 9px;color:#eef4ed}
+#life-tools svg{color:var(--gold);width:16px;height:16px}
+#life-tools [aria-pressed=true]{background:#ffe19a1c;color:var(--gold)}
+.identity{display:flex;align-items:center;gap:14px;margin:16px 0 8px}
+.identity strong{font:650 19px/1.3 Atlas,Georgia,serif;overflow-wrap:anywhere}
+.identity span{display:block;font-size:12px;color:var(--gold);margin-top:4px}
+#portrait{width:66px;height:66px;border-radius:50%;background:radial-gradient(circle at 55% 32%,#709e98,#254757 65%,#102431);border:1px solid #f4cd84ab;box-shadow:0 0 0 3px #e8bc5b14}
+.conditions{background:#0e2234da;padding:3px 10px;border-radius:10px}
+#inspect{max-width:48%}
+@media(max-width:1199px){#inspect,#social-controls{top:58px;max-width:75%}}
+@media(max-width:940px){#life-tools{right:12px;top:63px}#inspect,#social-controls{top:106px}}
+@media(max-width:699px){
+  #life-tools{top:112px;right:9px}
+  #life-tools button{font-size:10px;padding:4px;gap:3px}
+  #inspect{top:112px;left:8px;transform:none;max-width:calc(100% - 167px);padding:6px}
+  #inspect #marker{display:none}
+  #tile-info{font-size:10px;line-height:1.3}
+  #social-controls{top:153px}
+  .conditions{padding:2px 5px}
+}
+@media(max-height:500px) and (min-width:700px){#inspect{display:none}#life-tools{top:9px;right:175px}}

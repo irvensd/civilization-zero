@@ -14,6 +14,7 @@ type Host = {
   selected(): number | null;
   follow(id: number | null): void;
   focus(): void;
+  fit(): void;
   layer(value: Layer): void;
   pause(): void;
   send(request: Request): void;
@@ -112,7 +113,7 @@ export function godTools(host: Host) {
     button('control-person').disabled = locked;
     button('control-person').lastChild!.textContent = person?.death ? 'Revive person' : possessing ? 'Open controls' : 'Control person';
     subject.value = String(person?.id ?? '');
-    get('vitals-mini').textContent = !person ? 'Or tap a gold dot' : person.death ? 'Deceased'
+    get('vitals-mini').textContent = !person ? 'Or tap someone' : person.death ? 'Deceased'
       : '♥ ' + Math.ceil(person.health / 10) + '% · Food ' + person.food + ' · Water ' + person.water + ' · Wood ' + person.wood;
     button('possess').textContent = possessing ? 'Release' : 'Possess';
     button('possess').disabled = locked || !person;
@@ -142,6 +143,7 @@ export function godTools(host: Host) {
     atlas.editing = tab === 'terrain';
     if (tab === 'terrain') {
       brush = 'forest';
+      host.fit();
       host.follow(null);
       host.layer('people');
     } else if (tab === 'control') {

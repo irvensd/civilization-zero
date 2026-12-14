@@ -1,5 +1,6 @@
+import { childName } from './names.ts';
 import { personality, sharingBonus, trust } from './personality.ts';
-import { ADULT_AGE, BIRTH_INTERVAL, HOURS_PER_DAY, HOURS_PER_YEAR, MAX_HEALTH, SHELTER_WOOD, ageAt, partnerCapacity, personName } from './model.ts';
+import { ADULT_AGE, BIRTH_INTERVAL, HOURS_PER_DAY, HOURS_PER_YEAR, MAX_HEALTH, SHELTER_WOOD, ageAt, partnerCapacity } from './model.ts';
 import type { Agent, EventFact, Intent, Resource, Shelter, State } from './model.ts';
 import { mix32 } from './random.ts';
 import { neighbors } from './spatial.ts';
@@ -155,7 +156,7 @@ export function visitFamilies(state: State, live: Agent[], tick: number, emit: (
         memory.push({ ...record, visits: 0 });
         if (memory.length === 4) break;
       }
-      state.agents.push({ social: personality(state.config.seed, id), id, name: personName(id), tile: site.tile,
+      state.agents.push({ social: personality(state.config.seed, id), id, name: childName(id, state.config.seed, mutation & 1 ? 'male' : 'female', parents, state.agents), tile: site.tile,
         sex: mutation & 1 ? 'male' : 'female',
         religion: mother.religion,
         curiosity: inherit(mother.curiosity, father.curiosity, mutation % 15 - 7),

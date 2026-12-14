@@ -34,7 +34,7 @@ function at(x:number,y:number) {
 
 // This surface is visual only. The coastline and biome at a tile's centre stay tied to the world grid.
 export function landscape(canvas: HTMLCanvasElement, terrain: Uint8Array, elevation: Uint8Array,
-  size: number, season: Season) {
+  size: number, season: Season, closeup?: HTMLCanvasElement) {
   const width = 1536, scale = width / size;
   canvas.width = canvas.height = width;
   const ctx = canvas.getContext('2d')!;
@@ -85,6 +85,11 @@ export function landscape(canvas: HTMLCanvasElement, terrain: Uint8Array, elevat
     data[i*4]=r; data[i*4+1]=g; data[i*4+2]=b;
   }
   ctx.putImageData(img,0,0);
+  // Keep the ground without baked-in canopy for close views that draw individual trees.
+  if (closeup) {
+    closeup.width = closeup.height = width;
+    closeup.getContext('2d')!.putImageData(img,0,0);
+  }
   // Paint small groves from back to front so tree silhouettes overlap naturally.
   for (let y=6;y<width-10;y+=4) for (let x=6;x<width-10;x+=5) {
     const n = mix32(y*width+x);

@@ -2,11 +2,21 @@
 
 Civilization Zero starts with a deterministic, headless survival engine. One hundred autonomous founders explore a seeded mainland and try to stay alive on an island of 128, 256 or 512 squares. Food and water are finite, needs accrue every simulated hour, and the engine accounts for every unit gained, transferred, consumed, stolen or lost. People form households, open small stalls, fall ill, fight over scarce supplies, choose leaders, hold the faiths they arrived with and invent new ones. There are no scripted events or hidden supplies.
 
+## Phase 5A · Living humans
+
+New worlds open at street level. Press **Play** to follow a named resident through a day. On the **People** layer, zoom in to see individual clothing, movement, food gathering, sharing, construction and rest. Name badges follow visible people and hide when crowded. Toggle **Names** to keep just the selected name. **Island view** returns to the map. Other layers keep their color keys and markers. The game respects reduced motion settings.
+
+Tap a person or pick a name in **People** to see their portrait, activity and family. **Control → Edit** lets you change their name and traits. **Possess** takes over their actions. Use the arrows or WASD for single steps, **Walk to** for a route and **Release** to give back control. They wait during playback while possessed. Each manual action advances one hour.
+
+**God mode** starts enabled. Cast powers repeatedly, create adults, paint terrain, change the world rules or revive a person. **Undo** reverses up to eight interventions before the next hour. Select **Divine** for the original weekly signs or **Observe** to watch. Changes already made to the world persist.
+
+Names come from the seed and stable ID. Children inherit a family name from a parent. Version 13 checks older files before upgrading numbered residents, while keeping your edits. To bring a world across local ports, use **Worlds → Download file** on the old site and **Worlds → Open a file** on the new one. Keep a copy for your older build.
+
 ## Human Nature
 
 Advance a few days and choose **Bonds**. **Find trust** and **Find a rivalry** jump to the strongest positive or negative tie between living people that meets the threshold. **View profile** opens the selected person's traits, standing, recent memories and contacts. Click a contact to see the other side. Trust can be one-sided. A gray button means no qualifying connection exists yet.
 
-**Moving a world from Generations:** use **Download file** in the old site and **Open a file** in Human Nature. Browser libraries are local to each site. The version 10 checksum is verified before migration. Existing decisions and family history remain intact. Social traits are seeded by person ID and island seed, and personal histories begin after the last saved hour. New saves use version 11. Keep the original file for the older site.
+**Moving a world from Generations:** use **Download file** in the old site and **Open a file** in Human Nature. Browser libraries are local to each site. The version 10 checksum is verified before migration. Existing decisions and family history remain intact. Social traits are seeded by person ID and island seed, and personal histories begin after the last saved hour. The Human Nature release wrote version 11. Keep the original file for the older site.
 
 ## Generations and the living atlas
 
@@ -14,7 +24,7 @@ Use **Worlds → Create island** to choose a living population limit from 100 to
 
 Choose **Towns** for claimed land, tap unoccupied land to zoom and inspect local stocks, and use the **Fit island** crosshair to return to the island. The Weather button toggles decorative clouds, rain and snow. Seasonal terrain, elevation, paths and settlement claims come from the engine. Cosmetic weather never changes resources. The **Rain** intervention still affects real water stocks.
 
-Schema and rules 11 accept new worlds and checkpoints from versions 10 and 11. Use a version 9 release for version 9 saves. The archive grows with population history and portable saves are limited to 16 MiB. Survival over many generations depends on the island and its people.
+Schema and rules 13 accept checkpoints from versions 10 through 13. Use a version 9 release for version 9 saves. The archive grows with population history and portable saves are limited to 16 MiB. Survival over many generations depends on the island and its people.
 
 ## Run it
 
@@ -23,7 +33,7 @@ Install dependencies and run **npm run dev** for the local website. **npm run st
 - Press **Play** or Space to advance. Switch between 1×, 3× and 8×. Select the date or fast-forward icon to jump ahead or view earlier snapshots. The simulation pauses when the tab is hidden.
 - Click the terrain to zoom, use the wheel or + and − keys, then drag to pan. Tap the miniature overview to move to a different location. Press 0 to fit the island.
 - Open **People** for family histories, health and faiths, **Chronicle** for events and life stories, or **World statistics** for trends and resource readings. On phones, use the island name to open the journal.
-- Choose Rain, Bounty, Blight or Omen, then tap land. Escape cancels the selected power. Powers share a seven-day cooldown.
+- Choose Rain, Bounty, Blight or Omen, then tap land. Escape cancels the selected power. Divine mode shares a seven-day cooldown across these powers.
 - Open **Worlds** to save, import, export or create an island. Download a file before switching sites. Local libraries are browser-specific. The game does not autosave.
 - Use **Field guide → For researchers** for fingerprint verification. Long runs and event exports use the CLI.
 
@@ -39,7 +49,7 @@ npm install
 npm run dev
 ```
 
-`run --load` continues for the requested number of *additional* ticks. `replay --load` re-executes from the initial seed, re-applies the logged signs at the ticks they happened, and compares the resulting canonical SHA-256 state digest at the saved tick. `--events` writes ordered JSON Lines before the final manifest; no past events are reconstructed when merely continuing. See `node apps/cli/main.mjs --help` for terrain and scarcity knobs, including `--replenishment 0` for no stock regeneration. Saves are portable checksummed files, not signatures or full event archives. An original seed is reproducible only with the same resolved config and rules/generator/PRNG versions.
+`run --load` continues for the requested number of *additional* ticks. `replay --load` re-executes from the initial seed, re-applies the logged interventions at the ticks they happened, and compares the resulting canonical SHA-256 state digest at the saved tick. `--events` writes ordered JSON Lines before the final manifest; no past events are reconstructed when merely continuing. See `node apps/cli/main.mjs --help` for terrain and scarcity knobs, including `--replenishment 0` for no stock regeneration. Saves are portable checksummed files, not signatures or full event archives. An original seed is reproducible only with the same resolved config and rules/generator/PRNG versions.
 
 ## Verification
 

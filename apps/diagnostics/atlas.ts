@@ -1,3 +1,5 @@
+import { Crowd } from './humans.ts';
+import { ground } from './ground.ts';
 import { neighbors } from '../../packages/sim-core/spatial.ts';
 import { bondColor } from './relationships.ts';
 import { landscape } from './terrain.ts';
@@ -5,8 +7,8 @@ import { dwelling } from './landscape.ts';
 import type { Snapshot } from './protocol.ts';
 
 export type Layer = 'people' | 'bonds' | 'lands' | 'generations' | 'faiths' | 'food' | 'water';
-export type Zoom = 'whole' | 'near' | 'close' | 'closer' | 'detail';
-export const zooms: Zoom[] = ['whole','near','close','closer','detail'];
+export type Zoom = 'whole' | 'near' | 'close' | 'closer' | 'detail' | 'street';
+export const zooms: Zoom[] = ['whole','near','close','closer','detail','street'];
 export const generationColors = ['#ffc65b', '#7efeff', '#fca3fc', '#e4fc7e', '#ff907e'];
 const faithColors = ['#f4a3a3', '#a3c9f4', '#b7e6a1', '#e7c3f4', '#f4d9a3', '#9fe6d6', '#f49fc4', '#c9c9f4', '#e6b08a', '#a1d4f4'];
 
@@ -32,6 +34,7 @@ export function walkingRoute(land: Uint8Array, size: number, from: number, to: n
 
 export class Atlas {
   readonly #land = document.createElement('canvas');
+  readonly #ground = document.createElement('canvas');
   readonly #ctx: CanvasRenderingContext2D;
   #terrain: Uint8Array | null = null;
   #elevation?: Uint8Array;
@@ -78,8 +81,17 @@ export class Atlas {
     this.center(x,y);
   }
 
+  readonly crowd = new Crowd();
+  names = true;
+  reduced = false;
+  #figures?: HTMLCanvasElement;
+  #paint?: (time:number)=>void;
+  #ratio = 1;
+  get animated() { return !!this.#paint; }
+  animate(time:number) { this.#paint?.(time); }
   readonly canvas: HTMLCanvasElement;
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, figures?:HTMLCanvasElement) {
+    this.#figures = figures;
     this.canvas = canvas;
     this.#ctx = canvas.getContext('2d')!;
   }
@@ -117,7 +129,7 @@ export class Atlas {
     }
     if (this.#terrain && this.#elevation && this.#season !== world.summary.season) {
       this.#season = world.summary.season;
-      landscape(this.#land, this.#terrain, this.#elevation, size, world.summary.season);
+      landscape(this.#land, this.#terrain, this.#elevation, size, world.summary.season, this.#ground);
     }
     const subject = following === null ? undefined : world.people[following - 1];
     const focus = subject?.tile ?? place;
@@ -134,9 +146,21 @@ export class Atlas {
     const bottomPad = Math.max(this.dockHeight + 33, mobile ? 125 : innerHeight <= 625 ? 78 : innerHeight <= 800 ? 122 : 145)*ratio;
     const topPad = (innerWidth < 700 ? 125 : innerHeight <= 625 ? 14 : 35)*ratio;
     const fit = Math.min((width-inset-34*ratio)/(right-left), Math.max(height*.38,height-bottomPad-topPad)/(bottom-top));
-    const unit = fit * (1<<zooms.indexOf(zoom));
+    const unit = zoom === 'street' ? Math.max(fit*22,ratio*(mobile ? 60 : 76)) : fit * (1<<zooms.indexOf(zoom));
+    const figures = this.#figures;
+    const show = figures && layer === 'people' && zoom !== 'whole' && unit >= 10*ratio;
+    this.#ratio = ratio;
+    this.#paint = undefined;
+    const now = performance.now();
+    this.crowd.sync(world, now, this.reduced);
+    if (figures) {
+      figures.hidden = !show;
+      if (figures.width !== width || figures.height !== height) { figures.width=width; figures.height=height; }
+    }
     const anchor = zoom === 'whole' ? null : focus;
-    const [cx,cy] = anchor !== null ? [anchor%size+.5, Math.floor(anchor/size)+.5] :
+    const [cx,cy] = show && subject && anchor !== null
+      ? this.crowd.position(subject,t=>[t%size+.5, Math.floor(t/size)+.5])
+      : anchor !== null ? [anchor%size+.5, Math.floor(anchor/size)+.5] :
       this.#center ?? [(left+right)/2,(top+bottom)/2];
     this.#left = cx - (width + (zoom==='whole'?inset:0))/2/unit;
     this.#top = cy - (height + (zoom==='whole' ? topPad-bottomPad : anchor === null ? 0 : Math.min(0, topPad-bottomPad)))/2/unit;
@@ -148,7 +172,7 @@ export class Atlas {
     ctx.clearRect(0,0,width,height);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'medium';
-    ctx.drawImage(this.#land, -this.#left*unit, -this.#top*unit, size*unit, size*unit);
+    ctx.drawImage(show && unit>=28*ratio ? this.#ground : this.#land, -this.#left*unit, -this.#top*unit, size*unit, size*unit);
     const at = (tile: number) => [(tile % size - this.#left + .5) * unit, (Math.floor(tile / size) - this.#top + .5) * unit] as const;
     if (this.editing) {
       ctx.save();
@@ -157,7 +181,7 @@ export class Atlas {
       ctx.restore();
     }
     const field = layer === 'food' ? world.food : world.water;
-    if (layer === 'food' || layer === 'water' || (layer === 'people' && unit >= 14)) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+    if (layer === 'food' || layer === 'water' || (layer === 'people' && unit >= 14 && (!show || unit<28*ratio))) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
       const tile = y * size + x, cap = field.capacity[tile];
       if (!cap) continue;
       const stock = field.stock[tile], left = (x - this.#left) * unit, top = (y - this.#top) * unit;
@@ -199,11 +223,31 @@ export class Atlas {
       // Roads wear in three steps; a well-worn path is drawn wider and brighter than a faint trail.
       const spread = wear >= 3 ? unit * .8 : wear === 2 ? unit * .6 : unit * .42;
       ctx.fillStyle = wear >= 3 ? '#d8b47866' : wear === 2 ? '#c8a56a4a' : '#c8a56a2a';
-      ctx.fillRect(x - spread / 2, y - spread / 2, spread, spread);
+      if (show) {
+        if (x < -unit || x > width+unit || y < -unit || y > height+unit) continue;
+        ctx.beginPath(); ctx.ellipse(x,y,spread*.54,spread*.36,(tile%9-4)*.12,0,Math.PI*2);ctx.fill();
+        if (unit>=28*ratio) for (const side of [-1,1]) {
+          ctx.fillStyle = '#64432659';
+          ctx.beginPath();ctx.ellipse(x+side*unit*.049,y+side*unit*.04,unit*.025,unit*.048,side*.25,0,Math.PI*2);ctx.fill();
+        }
+      } else ctx.fillRect(x - spread / 2, y - spread / 2, spread, spread);
+    }
+    if (show && unit>=28*ratio && this.#terrain) {
+      for(let y=y0;y<Math.min(size,y1+1);y++) for(let x=x0;x<x1;x++) {
+        const tile=y*size+x;
+        ground(ctx,world,this.#terrain,tile,...at(tile),unit);
+      }
     }
     if (unit >= 14 && layer === 'people') for (const [tile] of world.game) {
+      if (tile < y0*size || tile >= y1*size || tile%size < x0 || tile%size >= x1) continue;
       const [x, y] = at(tile);
-      circle(x + unit / 3, y - unit / 3, Math.max(1.2, unit / 7), '#93e08a');
+      if (show && unit>=28*ratio) {
+        if (tile%5!==0) continue;
+        ctx.save();ctx.translate(x-unit*.27,y-unit*.21);ctx.scale(unit/65,unit/65);
+        ctx.fillStyle='#584331';ctx.beginPath();ctx.ellipse(0,0,7,4,0,0,Math.PI*2);ctx.fill();
+        circle(5,-4,3.6,'#99613b');circle(6,-5,.9,'#251e1c');circle(-6,-1,2.2,'#f6e4cb');
+        ctx.fillStyle='#75492f';ctx.fillRect(3,-11,2,6);ctx.fillRect(6,-12,2,6);ctx.restore();
+      } else circle(x + unit / 3, y - unit / 3, Math.max(1.2, unit / 7), '#93e08a');
     }
     const hour = world.summary.hour, night = hour >= 20 || hour < 5;
     if (night || hour < 7 || hour >= 18) {
@@ -227,13 +271,13 @@ export class Atlas {
     function circle(x: number, y: number, radius: number, fill: string) {
       ctx.fillStyle = fill; ctx.beginPath(); ctx.arc(x, y, radius, 0, 2 * Math.PI); ctx.fill();
     }
-    for (const path of trails.values()) {
+    if (!show) for (const path of trails.values()) {
       for (const [index, tile] of path.entries()) {
         const [x, y] = at(tile);
         circle(x, y, 1.3, index === path.length - 1 ? '#ffc67a44' : '#ffc67a1e');
       }
     }
-    for (const person of world.people) {
+    if (!show) for (const person of world.people) {
       if (person.death) continue;
       const [x, y] = at(person.tile);
       const fill = layer === 'generations' ? generationColors[(person.generation - 1) % generationColors.length] : layer === 'faiths'
@@ -286,15 +330,25 @@ export class Atlas {
         ctx.stroke(); ctx.setLineDash([]);
         circle(...at(this.route[this.route.length-1]), 5, '#ffe196');
       }
+      if (!show) {
       ctx.strokeStyle = '#fff1ae';
       ctx.fillStyle = '#f6c161';
       ctx.shadowColor = '#261600'; ctx.shadowBlur = 5;
       ctx.beginPath();
       ctx.moveTo(x-10,y-27); ctx.lineTo(x-5,y-22); ctx.lineTo(x,y-30);
       ctx.lineTo(x+5,y-22); ctx.lineTo(x+10,y-27); ctx.lineTo(x+7,y-16); ctx.lineTo(x-7,y-16);
-      ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+      ctx.closePath(); ctx.fill(); ctx.stroke(); } ctx.restore();
     }
-    if (focus !== null) {
+    if (figures && show) {
+      const paint = figures.getContext('2d')!;
+      this.#paint = time => {
+        this.crowd.sync(world,time,this.reduced);
+        paint.clearRect(0,0,width,height);
+        this.crowd.paint(paint,world,at,unit,ratio,following,this.reduced || world.viewing !== null ? 0 : time/1000,this.names);
+      };
+      this.#paint(now);
+    }
+    if (focus !== null && (!show || !subject || subject.death)) {
       const [x, y] = at(focus);
       ctx.strokeStyle = subject ? '#fff5c9' : '#ffffff'; ctx.lineWidth = 2.5;
       ctx.beginPath(); ctx.arc(x, y, 10, 0, Math.PI * 2); ctx.stroke();
@@ -324,6 +378,7 @@ export class Atlas {
   findPerson(event: MouseEvent, world: Snapshot): number | null {
     const bounds = this.canvas.getBoundingClientRect(), scale = bounds.width / this.#visible;
     if (!scale) return null;
+    if (this.animated) return this.crowd.pick((event.clientX-bounds.left)*this.#ratio,(event.clientY-bounds.top)*this.#ratio);
     let id: number | null = null, distance = 14 * 14;
     for (const person of world.people) {
       if (person.death) continue;

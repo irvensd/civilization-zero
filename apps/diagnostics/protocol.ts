@@ -15,7 +15,7 @@ export type PersonView = Omit<Agent, 'memory' | 'goal' | 'discoveries'>;
 export type Field = { stock: Uint8Array; capacity: Uint8Array };
 export type Snapshot = { type: 'snapshot'; seed: number; size: number; summary: Summary; digest: string;
   fresh: boolean; god?: GodState; canUndo: boolean; feedback?: string;
-  terrain?: Uint8Array; elevation?: Uint8Array; claims: Uint8Array; food: Field; water: Field; people: PersonView[]; shelters: Shelter[]; businesses: Business[]; governments: Government[]; religions: Religion[]; signs: Sign[];
+  wood: Uint8Array; terrain?: Uint8Array; elevation?: Uint8Array; claims: Uint8Array; food: Field; water: Field; people: PersonView[]; shelters: Shelter[]; businesses: Business[]; governments: Government[]; religions: Religion[]; signs: Sign[];
   chronicle: WorldEvent[];
   paths: [number, number][]; soil: [number, number][]; game: [number, number][]; divine: DivineAct[];
   latest: WorldEvent[]; milestones: WorldEvent[]; history: number[]; viewing: number | null; liveTick: number };

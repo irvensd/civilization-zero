@@ -35,6 +35,7 @@
 <main>
   <section class="ocean" aria-label="Island map" id="map-title">
     <canvas id="map" role="img" aria-label="Living island. Drag when zoomed in, or select someone from the People tab."></canvas>
+    <canvas id="humans" aria-hidden="true" hidden></canvas>
     <canvas id="brush-preview" aria-hidden="true"></canvas>
     <div id="sky" aria-hidden="true"></div>
     <div class="map-tools glass" role="group" aria-label="Map layers">
@@ -148,7 +149,11 @@
         <div id="observe-note" hidden>Observing · Choose God mode to intervene</div>
       </div>
     </section>
-    <span id="map-caption"></span>
+    <div id="life-tools" class="glass">
+      <button id="camera" data-icon="Map">Island view</button>
+      <button id="show-names" aria-pressed="true" title="Toggle name labels">Names</button>
+    </div>
+    <span id="map-caption" hidden></span>
   </section>
   <aside id="journal" class="glass" aria-label="Island journal">
     <header class="scenery">
@@ -180,13 +185,14 @@
       <div id="characters" class="page" hidden>
         <section class="plate pad follow" aria-labelledby="follow-title">
           <h2 id="follow-title">Follow a person</h2>
-          <label for="person">Tap a gold dot or choose a name. † marks a death.</label><select id="person"><option value="">Choose a person</option></select>
-          <button type="button" id="see-bonds" class="quiet">Show on Bonds map</button>
-          <div id="cohorts" aria-label="Living and total by generation"></div>
+          <label for="person">Tap a resident or choose a name. † marks a death.</label><select id="person"><option value="">Choose a person</option></select>
+
           <div id="person-card" hidden>
+            <div class="identity"><canvas id="portrait" width="144" height="144" aria-hidden="true"></canvas><div><strong id="resident-name"></strong><span id="activity"></span></div></div>
             <button id="control-person" data-icon="Crown" class="accent">Control person</button>
             <p id="person-action" class="person-action"></p>
             <p id="person-bio" class="muted"></p>
+            <button type="button" id="see-bonds" class="quiet">Show on Bonds map</button>
             <div id="person-social"></div>
             <details class="traits-help"><summary>How personality works</summary>
               Generosity and loyalty influence sharing. Loyal people avoid robbing friends.
@@ -197,6 +203,7 @@
             <dl id="person-needs" class="readings needs"></dl>
             <h3 class="eyebrow">Family tree</h3><div id="person-family" class="family-links"></div>
           </div>
+          <div id="cohorts" aria-label="Living and total by generation"></div>
         </section>
         <section class="plate pad log roster"><h2>Health & losses</h2><p class="muted news-hint">Tap a name to follow that person, or to stand where they died.</p><h3 class="eyebrow">Sick now</h3><ol id="sick-list" aria-label="People who are sick"><li>Nobody is sick right now.</li></ol><h3 class="eyebrow">Recently died</h3><ol id="death-list" aria-label="People who died"><li>Nobody has died yet.</li></ol></section>
         <section class="plate pad log roster"><h2>Faiths</h2><p class="muted news-hint">Founders bring Christianity, Islam, Hinduism, Buddhism and Judaism. Anyone else may make up a faith. Tap a founder to follow them.</p><ol id="faith-list" aria-label="Faiths"><li>No faiths yet.</li></ol></section>
@@ -270,7 +277,7 @@
   <details class="intro" aria-label="How this works">
       <summary>How to explore the island</summary>
       <ol>
-        <li>Yellow dots are people. Press <b>Play</b> and tap someone to follow them.</li>
+        <li>Press <b>Play</b> to watch people work, rest and explore. Select a person to see their name and activity. Use <b>Island view</b> to find other groups. Zoom in to see individual people.</li>
         <li>People are born women or men. They can choose one partner or, if everyone agrees, more.</li>
         <li>Families have children, build shelters and open stalls. A sharp-minded person can invent tools, medicine or fire.</li>
         <li>A large settlement may choose a leader who sets how people help each other.</li>
