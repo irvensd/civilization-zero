@@ -167,7 +167,7 @@ export function godTools(host: Host) {
     clear();
     if (active) target = tool;
     atlas.planting=target==='farm';
-    if (tool !== 'teleport' && tool !== 'walk') host.layer(target === 'rain' ? 'water' : target === 'bounty' || target === 'blight' ? 'food' : 'people');
+    if (tool !== 'teleport' && tool !== 'walk') host.layer(target === 'bounty' || target === 'blight' ? 'food' : 'people');
     render();
   }
   mode.onchange = () => {

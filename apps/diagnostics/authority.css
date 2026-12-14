@@ -163,3 +163,22 @@
 .brush-options #radius{min-width:35px;flex:1}
 .brush-options{gap:5px}
 @media(max-width:380px){.views button{font-size:11px}.brush-options button{padding-inline:4px}}
+
+#sky-panel{position:absolute;z-index:5;top:63px;left:var(--gutter);padding:14px 17px;width:min(290px,calc(100% - 24px));max-height:calc(100% - 75px);overflow:auto;box-shadow:0 12px 36px #0007}
+#sky-panel h3{margin:0}
+#sky-panel p{font-size:12px;margin:3px 0 11px;color:var(--muted)}
+#sky-panel label{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:5px 0;color:#f2f3ea}
+#sky-panel select{width:138px;padding:7px 9px}
+#sky-panel input{width:18px;height:18px}
+#sky-panel .pair{min-height:28px}
+#sky-live,#sky-close{color:var(--gold);padding:4px;font-size:12px}
+#forecast{margin:9px 0 13px;padding:9px;border-radius:8px;background:#89caf412;color:#c6e5fc;font-size:12px;text-align:center}
+#weather span{display:flex;align-items:center}
+#weather span:last-child svg{width:12px}
+#weather.preview,#weather #sky-icon svg{color:var(--gold)}
+#weather{gap:5px}
+@media(max-width:699px){
+  #sky-panel{top:55px;left:9px}
+  .conditions:has(.preview) #state{display:none}
+  #weather{gap:3px}
+}

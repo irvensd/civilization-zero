@@ -1,3 +1,4 @@
+import type { Environment } from './landscape.ts';
 import type { Snapshot } from './protocol.ts';
 import type { Village } from '../../packages/sim-core/villages.ts';
 
@@ -142,12 +143,13 @@ function cottage(c:Context,wood:number,roof:string[],hall:number,night:boolean) 
   }
 }
 
-export function drawSettlements(c:Context,world:Snapshot,at:(tile:number)=>Point,u:number,night:boolean) {
+export function drawSettlements(c:Context,world:Snapshot,at:(tile:number)=>Point,u:number,env:Environment) {
+  const night=env.darkness>.2, winter=env.season==='winter';
   const visible=([x,y]:Point)=>x>=-u && y>=-u && x<c.canvas.width+u && y<c.canvas.height+u;
   const villages=world.villages??[];
   const halls=new Map<number,Village>(villages.map(v=>[v.center,v]));
   const capitals=new Set(world.governments.map(g=>g.tile));
-  const smoke:Point[]=[];
+  const smoke:{point:Point;tile:number}[]=[];
   c.save();
   c.lineCap='round';c.lineJoin='round';
   const roads=villages.flatMap(v=>v.roads).filter(([a])=>visible(at(a)));
@@ -166,7 +168,10 @@ export function drawSettlements(c:Context,world:Snapshot,at:(tile:number)=>Point
     c.save();c.translate(...at(tile));c.scale(u/76,u/76);paint();c.restore();
   }
   for(const v of villages) for(const f of v.farms) if(visible(at(f.tile)) && u>5)
-    stamp(f.tile,()=>field(c,f.growth));
+    stamp(f.tile,()=>{
+      field(c,f.growth);
+      if(winter) {c.fillStyle='#e0f1fcca';c.fillRect(-30,-28,60,52);}
+    });
   const {dot,rect}=brushes(c);
   for(const site of world.shelters) {
     const point=at(site.tile);
@@ -177,8 +182,18 @@ export function drawSettlements(c:Context,world:Snapshot,at:(tile:number)=>Point
       continue;
     }
     const roof=roofs[hall>=2?0:site.tile%roofs.length];
-    stamp(site.tile,()=>cottage(c,site.completed===null?site.wood:4,roof,hall,night));
-    if(site.completed!==null && u>36) smoke.push(point);
+    stamp(site.tile,()=>{
+      cottage(c,site.completed===null?site.wood:4,roof,hall,night);
+      if(winter && site.completed!==null) {
+        const {path,dot}=brushes(c);
+        path('#b6d4e5',0,-10,-33,15,-33,32,-10,8,-10);
+        path('#f6ffff',0,-10,-33,14,-33,28,-16,5,-16);
+        path('#f6ffff',4,-33,-9,-11,-34,9,-10);
+        path('#f6ffff',3,14,-38,25,-38);
+        for(let i=0;i<4;i++) dot('#b6d4e5',10+6*i,-10,3.3,2+i%2);
+      }
+    });
+    if(site.completed!==null && u>36) smoke.push({point,tile:site.tile});
   }
   for(const shop of world.businesses) if(shop.closed===null && visible(at(shop.tile))) {
     const color=shop.good==='food'?'#e45832':'#2d8aa5';
@@ -194,10 +209,18 @@ export function drawSettlements(c:Context,world:Snapshot,at:(tile:number)=>Point
   c.restore();
   return (ctx:Context,time:number)=>{
     const {dot}=brushes(ctx);
-    for(const [x,y] of smoke) for(let i=0;i<3;i++) {
-      const t=(time*.42+i/3+Math.abs(x/u)%1)%1;
-      ctx.globalAlpha=.55*(1-t);
-      dot('#fff6dc',x+u*(.25+t*.16),y-u*(.5+t*.39),u*(.036+t*.046));
+    const count=winter?10:7;
+    for(const {point:[x,y],tile} of smoke) {
+      const offset=tile%37;
+      for(let i=0;i<count;i++) {
+        const age=(time*.32+i/count+offset*.043)%1;
+        const drift=env.wind*age*age*.52+Math.sin(time*1.8+age*6+offset)*age*.073;
+        const px=x+u*(.25+drift), py=y-u*(.5+age*(winter?.86:.63));
+        const r=u*(.025+.105*age);
+        ctx.globalAlpha=(winter?.59:.43)*(1-age);
+        dot(night?'#bacbe8':'#e2e4df',px,py,r*1.2,r);
+        dot('#fff5df',px-r*.36,py-r*.48,r*.7);
+      }
     }
     ctx.globalAlpha=1;
   };

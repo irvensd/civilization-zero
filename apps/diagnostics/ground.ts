@@ -1,12 +1,13 @@
 import { mix32 } from '../../packages/sim-core/random.ts';
 import { LAND } from '../../packages/sim-core/model.ts';
+import type { Environment } from './landscape.ts';
 import type { Snapshot } from './protocol.ts';
 
 // Small landmarks in the close camera share the same seed, tile and stocks as the atlas.
-export function ground(ctx:CanvasRenderingContext2D, world:Snapshot, terrain:Uint8Array, tile:number, x:number, y:number, unit:number) {
+export function ground(ctx:CanvasRenderingContext2D, world:Snapshot, terrain:Uint8Array, tile:number, x:number, y:number, unit:number, env:Environment) {
   const biome = terrain[tile];
   if (!biome) return;
-  const seed = mix32(tile ^ world.seed), winter = world.summary.season==='winter', fall = world.summary.season==='autumn';
+  const seed = mix32(tile ^ world.seed), winter = env.season==='winter', fall = env.season==='autumn';
   const r = unit/72;
   const oval = (x:number,y:number,w:number,h:number,fill:string,tilt=0) => {
     ctx.beginPath();ctx.ellipse(x,y,w,h,tilt,0,Math.PI*2);ctx.fillStyle=fill;ctx.fill();
@@ -24,7 +25,7 @@ export function ground(ctx:CanvasRenderingContext2D, world:Snapshot, terrain:Uin
       const blade = (n&1) ? 1 : -1;
       ctx.beginPath();ctx.moveTo(u-blade*s*1.5,v-s);ctx.lineTo(u,v);ctx.lineTo(u+blade*s*.75,v-1.7*s);
       ctx.strokeStyle= winter ? '#51616688' : '#284b2180';ctx.lineWidth=r*1.2;ctx.stroke();
-      if ((n>>>16)%7===0 && world.food.stock[tile]) {
+      if (!winter && (n>>>16)%(env.season==='spring'?4:7)===0 && world.food.stock[tile]) {
         oval(u+s*.75*blade,v-1.7*s,s*.81,s*.73,(n&1)?'#ffdf70':'#fff1df');
         oval(u+s*.75*blade,v-1.7*s,s*.4,s*.35,'#dc8335');
       }
@@ -55,10 +56,24 @@ export function ground(ctx:CanvasRenderingContext2D, world:Snapshot, terrain:Uin
   if (tree) {
     const scale = (.61+.06*wood)*(.75+(seed>>>20)%55/100);
     ctx.scale(scale,scale);
-    oval(5,1,21,6,'#1c321951',.09);
+    const side=env.hour<12?1:-1;
+    oval(5+side*11*env.warmth,2,21+10*env.warmth,6,'#1c321951',side*.12);
     ctx.fillStyle='#472e22';ctx.fillRect(-4,-23,8,25);
     ctx.fillStyle='#a7683b';ctx.fillRect(-3,-20,3,21);
-    for(let i=0;i<3;i++){
+    if(!winter && seed%4===0) {
+      const spring=env.season==='spring';
+      const colors=spring?['#813f5a','#d96f86','#ffabb2','#ffe2da']:
+        fall?['#732c22','#c84420','#eb8125','#ffd365']:['#163a2a','#357337','#72a936','#c1de64'];
+      for(const [dx,dy,size] of [[0,-36,18],[-13,-24,12],[11,-24,14],[1,-21,10]]) {
+        oval(dx,dy,size,size,colors[0]);
+        oval(dx-1,dy-2,size*.98,size*.91,colors[1]);
+        oval(dx-3,dy-5,size*.83,size*.73,colors[2]);
+        for(let i=0;i<5;i++) {
+          const angle=(i+1)*.55;
+          oval(dx-3+Math.cos(angle)*size*.72,dy-4-Math.sin(angle)*size*.63,3,2.5,colors[3]);
+        }
+      }
+    } else for(let i=0;i<3;i++){
       const w=21-i*3.5, v=-7-i*13;
       ctx.beginPath();ctx.moveTo(-w,v);ctx.lineTo(0,v-30);ctx.lineTo(w,v);ctx.lineTo(w*.48,v-2);
       ctx.lineTo(w*.3,v+2);ctx.lineTo(-w*.7,v+1);ctx.closePath();

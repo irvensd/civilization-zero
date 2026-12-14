@@ -1,3 +1,6 @@
+import { atmosphere, lightMap, showers } from './atmosphere.ts';
+import { environment } from './landscape.ts';
+import type { Preview } from './landscape.ts';
 import { Crowd } from './humans.ts';
 import { ground } from './ground.ts';
 import { neighbors } from '../../packages/sim-core/spatial.ts';
@@ -91,6 +94,9 @@ export class Atlas {
 
   readonly crowd = new Crowd();
   names = true;
+  effects = true;
+  climate:Preview={};
+  showingPeople=false;
   reduced = false;
   #figures?: HTMLCanvasElement;
   #paint?: (time:number)=>void;
@@ -122,6 +128,8 @@ export class Atlas {
 
   draw(world: Snapshot, layer: Layer, following: number | null, place: number | null, trails: ReadonlyMap<number, number[]> = new Map(), zoom: Zoom = 'close') {
     const size = world.size;
+    const env=environment(world.seed,world.summary,this.effects?this.climate:{hour:12});
+    const natural=layer==='people' || layer==='lands';
     if (world.terrain && world.terrain !== this.#terrain) {
       this.#terrain = world.terrain;
       if (world.fresh) this.reset();
@@ -135,9 +143,9 @@ export class Atlas {
       this.#elevation = world.elevation;
       this.#season = '';
     }
-    if (this.#terrain && this.#elevation && this.#season !== world.summary.season) {
-      this.#season = world.summary.season;
-      landscape(this.#land, this.#terrain, this.#elevation, size, world.summary.season, this.#ground);
+    if (this.#terrain && this.#elevation && this.#season !== env.season) {
+      this.#season = env.season;
+      landscape(this.#land, this.#terrain, this.#elevation, size, env.season, this.#ground);
     }
     const subject = following === null ? undefined : world.people[following - 1];
     const focus = subject?.tile ?? place;
@@ -157,12 +165,16 @@ export class Atlas {
     const unit = zoom === 'street' ? Math.max(fit*22,ratio*(mobile ? 60 : 76)) : fit * (1<<zooms.indexOf(zoom));
     const figures = this.#figures;
     const show = figures && layer === 'people' && zoom !== 'whole' && unit >= 10*ratio;
+    const storms=this.effects?showers(world):[];
+    const animateWeather=this.effects && ((natural && (show || env.weather!=='Clear')) || storms.length>0);
+    const water:(readonly [number,number,number])[]=[];
+    this.showingPeople=!!show;
     this.#ratio = ratio;
     this.#paint = undefined;
     const now = performance.now();
     this.crowd.sync(world, now, this.reduced);
     if (figures) {
-      figures.hidden = !show;
+      figures.hidden = !show && !animateWeather;
       if (figures.width !== width || figures.height !== height) { figures.width=width; figures.height=height; }
     }
     const anchor = zoom === 'whole' ? null : focus;
@@ -246,7 +258,9 @@ export class Atlas {
       for(let y=y0;y<Math.min(size,y1+1);y++) for(let x=x0;x<x1;x++) {
         const tile=y*size+x;
         if(built.has(tile)) continue;
-        ground(ctx,world,this.#terrain,tile,...at(tile),unit);
+        if(this.#terrain[tile]) ground(ctx,world,this.#terrain,tile,...at(tile),unit,env);
+        // The blended shoreline extends into the first ocean cell.
+        else if(!neighbors(tile,size).some(n=>this.#terrain![n])) water.push([...at(tile),tile]);
       }
     }
     if (unit >= 14 && layer === 'people') for (const [tile] of world.game) {
@@ -261,11 +275,8 @@ export class Atlas {
         ctx.fillStyle='#75492f';ctx.fillRect(3,-11,2,6);ctx.fillRect(6,-12,2,6);ctx.restore();
       } else circle(x + unit / 3, y - unit / 3, Math.max(1.2, unit / 7), '#93e08a');
     }
-    const hour = world.summary.hour, night = hour >= 20 || hour < 5;
-    if (night || hour < 7 || hour >= 18) {
-      ctx.fillStyle = night ? '#101f420f' : '#ffab5a1a'; ctx.fillRect(0, 0, width, height);
-    }
-    const smoke=drawSettlements(ctx,world,at,unit,night);
+    const smoke=drawSettlements(ctx,world,at,unit,env);
+    if(natural && this.effects && figures) lightMap(ctx,env,world,at,unit);
     function circle(x: number, y: number, radius: number, fill: string) {
       ctx.fillStyle = fill; ctx.beginPath(); ctx.arc(x, y, radius, 0, 2 * Math.PI); ctx.fill();
     }
@@ -353,13 +364,16 @@ export class Atlas {
       ctx.lineTo(x+5,y-22); ctx.lineTo(x+10,y-27); ctx.lineTo(x+7,y-16); ctx.lineTo(x-7,y-16);
       ctx.closePath(); ctx.fill(); ctx.stroke(); } ctx.restore();
     }
-    if (figures && show) {
+    if (figures && (show || animateWeather)) {
+      const rainCenters=storms.map(s=>at(s.tile));
       const paint = figures.getContext('2d')!;
       this.#paint = time => {
         this.crowd.sync(world,time,this.reduced);
         paint.clearRect(0,0,width,height);
-        smoke(paint,this.reduced || world.viewing !== null ? 0 : time/1000);
-        this.crowd.paint(paint,world,at,unit,ratio,following,this.reduced || world.viewing !== null ? 0 : time/1000,this.names);
+        const clock=this.reduced || world.viewing!==null ? 0 : time/1000;
+        if(show && this.effects) smoke(paint,clock);
+        if(animateWeather) atmosphere(paint,clock,env,ratio,unit,water,rainCenters,natural);
+        if(show) this.crowd.paint(paint,world,at,unit,ratio,following,clock,this.names);
       };
       this.#paint(now);
     }
@@ -399,7 +413,7 @@ export class Atlas {
   findPerson(event: MouseEvent, world: Snapshot): number | null {
     const bounds = this.canvas.getBoundingClientRect(), scale = bounds.width / this.#visible;
     if (!scale) return null;
-    if (this.animated) return this.crowd.pick((event.clientX-bounds.left)*this.#ratio,(event.clientY-bounds.top)*this.#ratio);
+    if (this.showingPeople) return this.crowd.pick((event.clientX-bounds.left)*this.#ratio,(event.clientY-bounds.top)*this.#ratio);
     let id: number | null = null, distance = 14 * 14;
     for (const person of world.people) {
       if (person.death) continue;

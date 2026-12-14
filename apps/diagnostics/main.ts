@@ -6,7 +6,7 @@ import { human, appearance, activity } from './humans.ts';
 import credits from './credits.txt?raw';
 import { cover, decorate, icon } from './art.ts';
 import { profile, strongest } from './relationships.ts';
-import { sky } from './landscape.ts';
+import { skyPanel } from './sky-panel.ts';
 import { ageAt, HOURS_PER_DAY, HOURS_PER_YEAR } from '../../packages/sim-core/model.ts';
 import type { WorldEvent } from '../../packages/sim-core/model.ts';
 import { godTools } from './god.ts';
@@ -159,7 +159,7 @@ function redraw() {
   }
   atlas.draw(world, layer, following, place, trails, zoom);
   get('camera').lastChild!.textContent = zoom === 'whole' ? 'Meet people' : 'Island view';
-  get('show-names').hidden = !atlas.animated;
+  get('show-names').hidden = !atlas.showingPeople;
   scheduleFrame();
   get('locate').hidden = zoom === 'whole';
   if (zoom !== 'whole') atlas.locator(get<HTMLCanvasElement>('mini'));
@@ -491,7 +491,7 @@ function update(snapshot: Snapshot) {
     familyKey = ''; listKey = ''; delete get('person-social').dataset.key;
   }
   world = snapshot;
-  renderSky(snapshot);
+  skies.update(snapshot);
   const { summary } = world;
   if (snapshot.viewing === null) { trends.sample(snapshot); trends.draw(); }
   for (const person of snapshot.people) {
@@ -733,18 +733,9 @@ get('camera').onclick = () => {
   if (a) { follow(a.id); setLayer('people'); setZoom('street'); if (!phone.matches) page('characters'); }
 };
 overview.addEventListener('click', () => { follow(null); setZoom('whole'); });
-const weather = get('weather');
-weather.addEventListener('click', () => {
-  const hidden = !get('sky').hidden;
-  get('sky').hidden = hidden;
-  weather.setAttribute('aria-pressed', String(!hidden));
-  if (world) renderSky(world);
+const skies=skyPanel(atlas,redraw,()=>{
+  if(layer!=='people' && layer!=='lands') { tools.cancel();setLayer('people'); }
 });
-function renderSky(snapshot: Snapshot) {
-  const condition = sky(snapshot.seed, snapshot.summary);
-  get('sky').className = condition.toLowerCase();
-  get('weather-name').textContent = get('sky').hidden ? 'Weather off' : condition === 'Clouds' ? 'Cloudy' : condition;
-}
 atlas.canvas.addEventListener('click', event => {
   if (!world) return;
   if (busy && tools.targeting) return;

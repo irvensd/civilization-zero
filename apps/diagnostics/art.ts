@@ -1,14 +1,14 @@
 import { mix32 } from '../../packages/sim-core/random.ts';
 import {
   createElement, Users, Network, Trees, Castle, Sun, Wheat, Droplet, Plus, Minus, Crosshair, CircleHelp,
-  BookOpen, FolderOpen, Maximize, Minimize, FastForward, Pause, Play, Clock3, X, CloudSun,
+  BookOpen, FolderOpen, Maximize, Minimize, FastForward, Pause, Play, Clock3, X, CloudSun, CloudRain, Cloud, Sunrise, Sunset,
   ChartNoAxesCombined, Save, FolderInput, Download, History, Map, ChevronRight, ChevronDown, Sprout, Skull,
   House, HeartPulse, Waves, Compass, ScrollText, TriangleAlert, Bird, Leaf, Snowflake, Moon, ArrowUpRight,
   Crown, Infinity, Undo2, UserRound, WandSparkles, Shield, Sparkles, TentTree, UserPlus, PersonStanding, Hourglass, Hand, Pencil, Fish, PanelRightClose, PanelRightOpen, Telescope, Mountain, Heart, Footprints, Globe, Church, GitFork, Dices,
 } from 'lucide';
 
 const icons = {Users, Network, Trees, Castle, Sun, Wheat, Droplet, Plus, Minus, Crosshair, CircleHelp,
-  BookOpen, FolderOpen, Maximize, Minimize, FastForward, Pause, Play, Clock3, X, CloudSun,
+  BookOpen, FolderOpen, Maximize, Minimize, FastForward, Pause, Play, Clock3, X, CloudSun, CloudRain, Cloud, Sunrise, Sunset,
   ChartNoAxesCombined, Save, FolderInput, Download, History, Map, ChevronRight, ChevronDown, Sprout, Skull,
   House, HeartPulse, Waves, Compass, ScrollText, TriangleAlert, Bird, Leaf, Snowflake, Moon, ArrowUpRight,
   Crown, Infinity, Undo2, UserRound, WandSparkles, Shield, Sparkles, TentTree, UserPlus, PersonStanding, Hourglass, Hand, Pencil, Fish, PanelRightClose, PanelRightOpen, Telescope, Mountain, Heart, Footprints, Globe, Church, GitFork, Dices};

@@ -2,6 +2,14 @@
 
 Civilization Zero starts with a deterministic, headless survival engine. One hundred autonomous founders explore a seeded mainland and try to stay alive on an island of 128, 256 or 512 squares. Food and water are finite, needs accrue every simulated hour, and the engine accounts for every unit gained, transferred, consumed, stolen or lost. People form households, open small stalls, fall ill, fight over scarce supplies, choose leaders, hold the faiths they arrived with and invent new ones. There are no scripted events or hidden supplies.
 
+## Phase 5C · Living environment
+
+The **weather indicator** in the upper left shows the current sky or time of day. Open it for the next half-day forecast. Preview clear skies, clouds, rain or snow in any season and light, then choose **Use live sky** to follow the island clock. A preview only changes the view. The simulation continues if you leave it playing. Previews reset on world changes and history navigation.
+
+Dawn and dusk shift with the season. Look for wind-blown chimney smoke, spring petals, summer fireflies at night, drifting leaves in autumn and snowy rooftops in winter. The People and Towns layers show atmospheric lighting. Resource layers keep their original colors. Switch off **Environment effects** for an unobstructed view. Reduced motion and history views freeze the animations.
+
+Natural weather is visual. The existing **Rain** power replenishes water and now shows a local shower for three simulated hours. Use **Water** to inspect supplies.
+
 ## Phase 5B · Living settlements
 
 The opening island runs for 78 simulated hours, then pauses on Day 4 at a busy village. **Worlds → Create island** starts on Day 1. Loading a save resumes at its saved hour.

@@ -37,7 +37,6 @@
     <canvas id="map" role="img" aria-label="Living island. Drag when zoomed in, or select someone from the People tab."></canvas>
     <canvas id="humans" aria-hidden="true" hidden></canvas>
     <canvas id="brush-preview" aria-hidden="true"></canvas>
-    <div id="sky" aria-hidden="true"></div>
     <div class="map-tools glass" role="group" aria-label="Map layers">
       <button data-layer="people" aria-pressed="true" data-icon="Users" title="People layer">People</button>
       <button data-layer="bonds" aria-pressed="false" data-icon="Network" title="Bonds layer">Bonds</button>
@@ -48,9 +47,19 @@
       <button data-layer="water" aria-pressed="false" data-icon="Droplet" title="Water layer">Water</button>
     </div>
     <div class="conditions">
-      <button id="weather" data-icon="CloudSun" aria-pressed="true" title="Toggle weather effects"><span id="weather-name">Weather</span></button>
+      <button id="weather" aria-expanded="false" aria-controls="sky-panel" title="Weather and lighting"><span id="sky-icon" data-icon="CloudSun"></span><span id="weather-name">Weather</span><span data-icon="ChevronDown"></span></button>
       <span id="state"><i></i><span id="state-name">Paused</span></span>
     </div>
+    <section id="sky-panel" class="glass" aria-label="Weather and lighting" hidden>
+      <div class="pair"><h3>Living environment</h3><button id="sky-close" aria-label="Close weather controls" data-icon="X"></button></div>
+      <div id="forecast"></div>
+      <div class="pair"><strong>Preview</strong><button id="sky-live">Use live sky</button></div>
+      <p>Explore the view without changing time or resources.</p>
+      <label>Weather<select id="sky-weather"><option value="">Live</option><option>Clear</option><option>Clouds</option><option>Rain</option><option>Snow</option></select></label>
+      <label>Lighting<select id="sky-light"><option value="">Live</option><option>Dawn</option><option>Noon</option><option>Dusk</option><option>Night</option></select></label>
+      <label>Season<select id="sky-season"><option value="">Live</option><option value="spring">Spring</option><option value="summer">Summer</option><option value="autumn">Autumn</option><option value="winter">Winter</option></select></label>
+      <label>Environment effects<input type="checkbox" id="sky-effects" checked></label>
+    </section>
     <div id="social-controls" class="glass" hidden>
       <button id="closest">Find trust</button>
       <button id="rival">Find a rivalry</button>
@@ -290,7 +299,7 @@
     <button class="accent" type="submit" data-icon="Sparkles">Apply changes</button>
   </form>
 </dialog>
-<dialog id="help" aria-labelledby="help-title"><header><h2 id="help-title">Field guide</h2><button data-icon="X" data-close aria-label="Close"></button></header><div class="dialog-body"><h3>Living settlements</h3><p>Visit Villages to jump to a home, field or building site. Homes form hamlets at two houses, villages at five and towns at ten. Linked roads ease travel. Fields grow faster with water. Healthy adults within four steps can harvest ripe crops outside winter. In God mode, choose Plant field and tap unused plains or coast near a house. Undo reverses your last intervention.</p><h3>Explore</h3><p>Press Space to play or pause. Click land to zoom in, scroll to zoom, and drag to pan. Tap the overview map to move while zoomed in. Press 0 to fit the island. Use the layer controls to change what the map shows.</p>
+<dialog id="help" aria-labelledby="help-title"><header><h2 id="help-title">Field guide</h2><button data-icon="X" data-close aria-label="Close"></button></header><div class="dialog-body"><h3>Living environment</h3><p>Open the weather indicator to preview a season, sky or time of day. Use live sky restores the island view. Forecasts change at noon and midnight. The Rain power refills water and shows a local shower for three simulated hours. The environment effects switch hides atmospheric effects and lighting.</p><h3>Living settlements</h3><p>Visit Villages to jump to a home, field or building site. Homes form hamlets at two houses, villages at five and towns at ten. Linked roads ease travel. Fields grow faster with water. Healthy adults within four steps can harvest ripe crops outside winter. In God mode, choose Plant field and tap unused plains or coast near a house. Undo reverses your last intervention.</p><h3>Explore</h3><p>Press Space to play or pause. Click land to zoom in, scroll to zoom, and drag to pan. Tap the overview map to move while zoomed in. Press 0 to fit the island. Use the layer controls to change what the map shows.</p>
   <p id="map-legend"></p><h3>God mode</h3>
   <p><b>Powers</b> · Tap land as often as you like. Create places a new adult up to the population limit. Escape cancels a tool. Undo reverses up to eight interventions before time advances.</p>
   <p><b>Terrain</b> · Click or drag to paint. Size is the brush diameter in tiles. Select Pan to move the camera. The map edge stays ocean. People, graves, shelters and omens stay on dry land.</p>
