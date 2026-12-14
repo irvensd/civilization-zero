@@ -1,0 +1,20 @@
+import type { Agent, Business, DivineAct, Divine, Government, Religion, Shelter, Sign, Summary, WorldEvent } from '../../packages/sim-core/model.ts';
+export type Request =
+  | { command: 'new'; seed: number; size?: number }
+  | { command: 'advance'; ticks: number }
+  | { command: 'divine'; power: Divine; tile: number }
+  | { command: 'verify' }
+  | { command: 'save' }
+  | { command: 'load'; text: string }
+  | { command: 'rewind'; tick: number };
+
+export type PersonView = Omit<Agent, 'memory' | 'goal' | 'discoveries'>;
+export type Field = { stock: Uint8Array; capacity: Uint8Array };
+export type Snapshot = { type: 'snapshot'; seed: number; size: number; summary: Summary; digest: string;
+  terrain?: Uint8Array; food: Field; water: Field; people: PersonView[]; shelters: Shelter[]; businesses: Business[]; governments: Government[]; religions: Religion[]; signs: Sign[];
+  chronicle: WorldEvent[];
+  paths: [number, number][]; soil: [number, number][]; game: [number, number][]; divine: DivineAct[];
+  latest: WorldEvent[]; milestones: WorldEvent[]; history: number[]; viewing: number | null; liveTick: number };
+export type Reply = Snapshot | { type: 'error'; message: string; restart: boolean }
+  | { type: 'verified'; matches: boolean }
+  | { type: 'saved'; text: string; tick: number; seed: number; size: number; people: number };

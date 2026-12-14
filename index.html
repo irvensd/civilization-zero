@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0e1719">
+  <title>Civilization Zero — Survival Lab</title>
+  <link rel="stylesheet" href="/apps/diagnostics/style.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="masthead">
+      <div><div class="eyebrow"><span class="signal"></span> CIVILIZATION ZERO / FIELD SYSTEMS</div><h1>Survival Lab<span>.</span></h1><p>Watch a hundred people make a life on a new island.</p></div>
+      <div class="badge">FIELD STUDY 02 <span>·</span> LIFE ON THE ISLAND</div>
+    </header>
+    <section class="intro" aria-label="How this works">
+      <h2>What am I looking at?</h2>
+      <ol>
+        <li>Yellow dots are people. Press <b>Play</b> and tap someone to follow them.</li>
+        <li>People are born women or men. They can choose one partner or, if everyone agrees, more.</li>
+        <li>Families have children, build shelters and open stalls. A sharp-minded person can invent tools, medicine or fire.</li>
+        <li>A large settlement may choose a leader who sets how people help each other.</li>
+        <li>People hold the faiths they arrived with, or make up a new one. Choose a bigger island to give them room to settle.</li>
+        <li>You are not one of them. You may change the weather or leave a sign, but belief and choice stay theirs.</li>
+        <li>The year has seasons. Forests regrow, soil tires, paths wear where people walk, herds wander, and settlements claim the land around them.</li>
+      </ol>
+      <p>Time moves an hour at a time. The same map number always plays out exactly the same way, so try another number for a different island.</p>
+    </section>
+    <div class="workspace">
+      <div class="column">
+        <section class="plate" aria-labelledby="map-title">
+          <header class="plate-heading"><div><div class="eyebrow">01 / FIELD ATLAS</div><h2 id="map-title">The mainland</h2></div><div id="map-caption" class="mono faint">INITIALIZING</div></header>
+          <div class="atlas-controls" aria-label="Map controls">
+            <div class="layer-tabs" aria-label="Map layer"><button type="button" data-layer="people" aria-pressed="true">People</button><button type="button" data-layer="faiths" aria-pressed="false">Faiths</button><button type="button" data-layer="food" aria-pressed="false">Food</button><button type="button" data-layer="water" aria-pressed="false">Water</button></div>
+            <div class="layer-tabs" aria-label="Zoom"><button type="button" data-zoom="whole" aria-pressed="false">Whole</button><button type="button" data-zoom="close" aria-pressed="true">Close</button><button type="button" data-zoom="closer" aria-pressed="false">Closer</button></div>
+            <button type="button" class="quiet" id="overview" disabled>Centre</button>
+          </div>
+          <div class="map-window">
+            <canvas id="map" width="512" height="512" role="img" aria-label="Generated continent showing terrain, freshwater sources and founder positions."></canvas>
+            <div class="compass" aria-hidden="true">N<br><span>↑</span></div>
+            <div id="marker" class="map-note" aria-hidden="true">128 × 128 GRID</div>
+          </div>
+          <p class="legend" id="map-legend">Yellow dots: people · Green: sick · Blue: drinking water · Purple roofs: shelters · Small squares: stalls</p>
+        </section>
+        <section class="plate pad" aria-labelledby="trends-title">
+          <div class="eyebrow">01b / TRENDS</div><h2 id="trends-title">How the island is doing</h2>
+          <p class="muted">Lines follow the live world as it plays; they pause while you look back. Each line is scaled to its own peak.</p>
+          <canvas id="trends" width="640" height="230" role="img" aria-label="Charts of alive people, births, deaths, shelters, faiths and well-supplied people over time."></canvas>
+          <ul id="trends-key" class="trend-key" aria-label="What the lines mean"><li class="muted">Waiting for the first days…</li></ul>
+          <p id="trends-note" class="muted"></p>
+        </section>
+      </div>
+      <aside class="side" aria-label="Simulation controls and results">
+        <section class="pad follow" aria-labelledby="follow-title">
+          <div class="eyebrow">UP CLOSE</div><h2 id="follow-title">Follow a person</h2>
+          <label for="person">Tap a dot or pick someone from the list.</label><select id="person"><option value="">Choose a person</option></select>
+          <div id="person-card" hidden>
+            <p id="person-action" class="person-action"></p>
+            <p id="person-bio" class="muted"></p>
+            <dl id="person-needs" class="readings needs"></dl>
+            <div id="person-family" class="family-links"></div>
+          </div>
+        </section>
+        <section class="plate pad">
+          <div class="eyebrow">02 / CONTROLS</div><h2>Watch it happen</h2>
+          <button type="button" id="play" class="accent play" disabled>▶ Play</button>
+          <div class="time-controls" role="group" aria-label="Skip ahead"><span class="hint">Or skip ahead:</span><button data-ticks="1" disabled>1 hour</button><button data-ticks="24" disabled>1 day</button><button data-ticks="720" disabled>30 days</button><button data-ticks="8760" disabled>1 year</button></div>
+          <p id="status" class="status" role="status">Making the island… a large map takes a few seconds.</p>
+          <div class="rewind">
+            <label for="rewind" class="muted">Go back in time <span id="rewind-label">now</span></label>
+            <input id="rewind" type="range" min="0" max="0" value="0" step="1" disabled>
+            <div class="time-controls"><button type="button" id="back-now" class="quiet" disabled>Return to now</button></div>
+          </div>
+          <form id="config">
+            <label for="seed">Map number (any number gives a different island)</label><div class="line"><input id="seed" type="number" min="0" max="4294967295" step="1" value="42" required><select id="size" aria-label="Island size"><option value="128">Small island</option><option value="256" selected>Large island</option><option value="512">Huge island</option></select><button type="submit" class="quiet" id="reset">New island</button></div>
+          </form>
+        </section>
+        <section class="plate pad" aria-label="Saved worlds">
+          <div class="eyebrow">02b / SAVED WORLDS</div><h2>Keep an island</h2>
+          <p class="muted">Saved worlds stay on this device. Export a file to keep one somewhere safe.</p>
+          <div class="line"><input id="save-name" type="text" maxlength="60" placeholder="Name this world" aria-label="Name this world"><button type="button" id="save" disabled>Save</button></div>
+          <ol id="saved-list" class="saved" aria-label="Saved worlds"><li class="muted">Nothing saved yet.</li></ol>
+          <div class="time-controls"><button type="button" id="export" class="quiet" disabled>Download file</button><button type="button" id="import" class="quiet" disabled>Open a file</button><input id="import-file" type="file" accept=".json,.cz0,application/json" hidden></div>
+          <p id="storage-status" class="status" role="status"></p>
+        </section>
+        <section class="plate pad" aria-label="God's hand">
+          <div class="eyebrow">03 / GOD'S HAND</div><h2>Change the world</h2>
+          <p class="muted">You can change conditions and leave signs. Rain and bounty raise what the land can hold, blight takes food, and an omen leaves a mark. People decide for themselves what to believe and what to do.</p>
+          <div class="time-controls" role="group" aria-label="Signs">
+            <button type="button" data-power="rain" aria-pressed="false">Rain</button>
+            <button type="button" data-power="bounty" aria-pressed="false">Bounty</button>
+            <button type="button" data-power="blight" aria-pressed="false">Blight</button>
+            <button type="button" data-power="omen" aria-pressed="false">Omen</button>
+          </div>
+          <p id="divine-status" class="status" role="status">Choose a sign, then tap the map.</p>
+        </section>
+        <section class="plate pad">
+          <div class="eyebrow">04 / RIGHT NOW</div><h2>How are they doing?</h2>
+          <dl class="readings"><div><dt>Alive</dt><dd id="living">—</dd></div><div><dt>Died</dt><dd id="deaths">—</dd></div><div><dt>Women</dt><dd id="females">—</dd></div><div><dt>Men</dt><dd id="males">—</dd></div><div><dt>Born on the island</dt><dd id="births">—</dd></div><div><dt>Sick</dt><dd id="sick">—</dd></div><div><dt>Well supplied</dt><dd id="supplied">—</dd></div><div><dt>Shelters built</dt><dd id="shelters">—</dd></div><div><dt>Stalls open</dt><dd id="businesses">—</dd></div><div><dt>Fights</dt><dd id="fights">—</dd></div><div><dt>Technologies</dt><dd id="technologies">—</dd></div><div><dt>Settlements with a leader</dt><dd id="governments">—</dd></div><div><dt>Faiths</dt><dd id="religions">—</dd></div><div><dt>People with a faith</dt><dd id="believers">—</dd></div><div><dt>Wild herds</dt><dd id="game">—</dd></div><div><dt>Season</dt><dd id="season">—</dd></div><div><dt>Latest generation</dt><dd id="generation">—</dd></div><div class="wide"><dt>Time on the island</dt><dd class="small" id="date">—</dd></div></dl>
+          <p id="limit" class="status" hidden>The island record is full. No more births will be recorded in this run.</p>
+          <details class="nerd">
+            <summary>For researchers</summary>
+            <p>A <b>tick</b> is one simulated hour, the smallest step of time. Hours passed: <b id="tick">—</b>.</p>
+            <p>The <b>fingerprint</b> below sums up the whole world. Replaying the same map number from the start must produce the same fingerprint; <i>Check replay</i> tests that.</p>
+            <div class="digest-head"><span>FINGERPRINT</span><button type="button" id="verify" class="quiet mini" disabled>Check replay</button></div><output id="digest" class="digest" aria-label="World fingerprint">—</output>
+          </details>
+        </section>
+        <section class="plate pad log roster" aria-labelledby="story-title">
+          <div class="eyebrow">05 / CHRONICLE</div><h2 id="story-title">What happened to them</h2>
+          <p class="muted news-hint">Follow a person to read their life. The dispatch sums up the week; slide the day to read an earlier one.</p>
+          <label for="story-day" class="muted">Read up to day <span id="story-day-label">1</span></label>
+          <input id="story-day" type="range" min="1" max="1" value="1">
+          <p id="story-place" class="person-action">Nobody is being followed.</p>
+          <dl id="story-settlement" class="readings needs"></dl>
+          <h3 class="eyebrow">The week</h3>
+          <p id="dispatch" class="dispatch">No news yet.</p>
+          <h3 class="eyebrow">Their life</h3>
+          <div id="story-prose" class="story-prose" aria-live="polite"><p class="muted">Follow someone to read their story.</p></div>
+        </section>
+        <section class="plate pad log roster"><div class="eyebrow">06 / FAITHS</div><h2>What do they believe?</h2><p class="muted news-hint">Founders bring Christianity, Islam, Hinduism, Buddhism and Judaism. Anyone else may make up a faith. Tap a founder to follow them.</p><ol id="faith-list" aria-label="Faiths"><li>No faiths yet.</li></ol></section>
+        <section class="plate pad log roster"><div class="eyebrow">07 / THE PEOPLE</div><h2>Who is sick, who died</h2><p class="muted news-hint">Tap a name to follow that person, or to stand where they died.</p><h3 class="eyebrow">Sick now</h3><ol id="sick-list" aria-label="People who are sick"><li>Nobody is sick right now.</li></ol><h3 class="eyebrow">Recently died</h3><ol id="death-list" aria-label="People who died"><li>Nobody has died yet.</li></ol></section>
+        <section class="plate pad log"><div class="eyebrow">08 / WHAT HAPPENED</div><h2>Island news</h2><p class="muted news-hint">Tap a story to see where it happened.</p><div class="layer-tabs" aria-label="News filter"><button type="button" data-news="latest" aria-pressed="true">Latest</button><button type="button" data-news="milestones" aria-pressed="false">Milestones</button></div><ol id="events" aria-label="Island news"><li>Nothing yet. Press Play.</li></ol></section>
+      </aside>
+    </div>
+    <footer><span>CIVILIZATION ZERO / DETERMINISTIC SURVIVAL STUDY</span><span>Observer preview · their choices, not yours</span></footer>
+  </main>
+  <script type="module" src="/apps/diagnostics/main.ts"></script>
+</body>
+</html>

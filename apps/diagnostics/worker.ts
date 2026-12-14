@@ -1,0 +1,102 @@
+import { Simulation, summarize } from '../../packages/sim-core/simulation.ts';
+import { decodeSave, encodeSave, stateDigest } from '../../packages/sim-format/checkpoint.ts';
+import { CAUSES, HOURS_PER_YEAR, PEOPLE_LIMIT, seasonAt } from '../../packages/sim-core/model.ts';
+import type { Cause, State as WorldState, Summary, WorldEvent } from '../../packages/sim-core/model.ts';
+import type { Request, Reply } from './protocol.ts';
+
+let sim: Simulation | null = null;
+let latest: WorldEvent[] = [], milestones: WorldEvent[] = [];
+const isMilestone = (event: WorldEvent) => event.kind !== 'resource-discovered' && event.kind !== 'resource-depleted';
+let busy = false;
+const send = (message: Reply) => postMessage(message);
+
+function collect(events: WorldEvent[]) {
+  if (!events.length) return;
+  latest.push(...events);
+  if (latest.length > 30) latest.splice(0, latest.length - 30);
+  milestones.push(...events.filter(isMilestone));
+  if (milestones.length <= 120) return;
+  // Preserve the first occurrence of each kind as well as the newest ones.
+  for (let j = 0; j < milestones.length && milestones.length > 120; j++) {
+    if (milestones.findIndex(event => event.kind === milestones[j].kind) < j) milestones.splice(j--, 1);
+  }
+}
+
+async function advance(world: Simulation, ticks: number, record: boolean) {
+  for (let i = 0; i < ticks; i++) {
+    const events = world.step();
+    if (record) collect(events);
+    if (i % 16 === 15) await new Promise<void>(resolve => setTimeout(resolve, 0));
+  }
+}
+
+const sparse = (values: Uint8Array, min: number) => {
+  const list: [number, number][] = [];
+  for (let tile = 0; tile < values.length; tile++) if (values[tile] >= min) list.push([tile, values[tile]]);
+  return list;
+};
+
+async function publish(world: Simulation, fresh = false, view: { state: WorldState; tick: number } | null = null) {
+  const state = view?.state ?? world.snapshot();
+  const summary = view ? summarize(view.state) : world.summary();
+  send({ type: 'snapshot', summary, digest: await stateDigest(state), seed: state.config.seed,
+    size: state.config.size, people: state.agents.map(({ memory, goal, discoveries, ...person }) => person), latest, milestones,
+    food: { stock: state.grid.food, capacity: state.grid.foodCap }, water: { stock: state.grid.water, capacity: state.grid.waterCap },
+    shelters: state.shelters, businesses: state.businesses, governments: state.governments, religions: state.religions, signs: state.signs,
+    chronicle: state.chronicle.slice(-400), paths: sparse(state.grid.paths, 1), soil: sparse(state.grid.soil, 2), game: sparse(state.grid.game, 3),
+    divine: state.divine.slice(-8),
+    history: world.history(), viewing: view ? view.tick : null, liveTick: world.tick,
+    ...(fresh ? { terrain: state.grid.terrain } : {}) });
+}
+
+self.onmessage = async (message: MessageEvent<Request>) => {
+  if (busy) return;
+  busy = true;
+  const request = message.data;
+  try {
+    if (!request || typeof request !== 'object') throw new Error('Invalid request');
+    if (request.command === 'new') {
+      const world = Simulation.create({ seed: request.seed, ...(request.size ? { size: request.size } : {}) });
+      latest = [];
+      milestones = [];
+      await publish(world, true);
+      sim = world;
+    } else if (request.command === 'advance' && sim) {
+      if (!Number.isInteger(request.ticks) || request.ticks < 1 || request.ticks > HOURS_PER_YEAR) throw new Error('Invalid time jump');
+      await advance(sim, request.ticks, true);
+      await publish(sim);
+    } else if (request.command === 'divine' && sim) {
+      if (!['rain', 'bounty', 'blight', 'omen'].includes(request.power)) throw new Error('Unknown sign');
+      if (!Number.isInteger(request.tile) || request.tile < 0) throw new Error('Invalid sign location');
+      collect(sim.act(request.power, request.tile));
+      await publish(sim);
+    } else if (request.command === 'verify' && sim) {
+      const saved = sim.snapshot();
+      if (saved.tick > 25_000) throw new Error('Preview replay is limited to 25,000 ticks; use the CLI for longer runs.');
+      const replay = Simulation.replay(saved);
+      send({ type: 'verified', matches: await stateDigest(replay.snapshot()) === await stateDigest(saved) });
+    } else if (request.command === 'save' && sim) {
+      const state = sim.snapshot();
+      send({ type: 'saved', text: await encodeSave(state), tick: state.tick, seed: state.config.seed,
+        size: state.config.size, people: state.agents.length });
+    } else if (request.command === 'load') {
+      const state = await decodeSave(request.text);
+      const world = Simulation.restore(state);
+      latest = [];
+      milestones = [];
+      await publish(world, true);
+      sim = world;
+    } else if (request.command === 'rewind' && sim) {
+      if (!Number.isInteger(request.tick) || request.tick < 0) throw new Error('Invalid time.');
+      // Looking back never changes the live world: build a read-only view from the nearest kept snapshot.
+      if (request.tick === sim.tick) { await publish(sim); return; }
+      const state = sim.viewAt(request.tick);
+      if (!state) throw new Error('No saved history reaches that far back.');
+      await publish(sim, false, { state, tick: request.tick });
+    } else throw new Error('Generate a world first.');
+  } catch (error) {
+    let restart = !sim;
+    if (sim) try { void sim.tick; } catch { restart = true; sim = null; }
+    send({ type: 'error', message: error instanceof Error ? error.message : 'Simulation failed.', restart });
+  } finally { busy = false; }
+};

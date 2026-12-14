@@ -1,0 +1,22 @@
+{
+  "name": "civilization-zero",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.18.0 <25" },
+  "scripts": {
+    "sim": "node apps/cli/main.mjs",
+    "test": "node --experimental-strip-types --test --test-reporter=spec tests/*.test.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "calibrate": "node bench/calibrate.mjs",
+    "bench": "node bench/throughput.mjs",
+    "soak": "node bench/soak.mjs",
+    "dev": "vite",
+    "verify": "npm run typecheck && npm test && npm run calibrate",
+    "build": "npm run typecheck && npm test && vite build && node bench/calibrate.mjs dist/calibration.json && npm run soak"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "vite": "7.3.5"
+  }
+}

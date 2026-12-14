@@ -1,0 +1,549 @@
+import { resolveConfig } from './config.ts';
+import { ADULT_AGE, CAUSES, CHRONICLE_LIMIT, DAYS_PER_YEAR, DIVINE_COOLDOWN, DIVINE_LIMIT, DIVINE_POWERS, DIVINE_RADIUS, FOUNDERS, HOURS_PER_DAY, HOURS_PER_YEAR, LAND, LOAD_LIMIT, MAX_DEBT, MAX_HEALTH, MAX_TICK, PATH_LIMIT, PEOPLE_LIMIT, SHELTER_WOOD, SIGN_LIMIT, SIGN_MEMORY, SOIL_LIMIT, ageAt, gameCapacity, seasonAt, woodCapacity } from './model.ts';
+import type { Agent, Cause, Divine, EventFact, Intent, Shelter, State, Summary, WorldEvent } from './model.ts';
+import { bucket, canShare, socialOptions, visitFamilies } from './community.ts';
+import { conflictOptions, fight } from './conflict.ts';
+import { businessOptions, foundBusinesses, handOver, marketAction, marketIndex, ownerIndex, tidyBusinesses } from './economy.ts';
+import { catchIllness } from './health.ts';
+import { choosePlans } from './plans.ts';
+import { spreadFaiths } from './religion.ts';
+import { discoverTechnologies, formGovernments } from './society.ts';
+import { tileDistance } from './spatial.ts';
+import { neighbors } from './spatial.ts';
+import { mix32 } from './random.ts';
+import { decide, firstStep, observe, RELIEF, RESOURCES } from './policy.ts';
+import { generate } from './worldgen.ts';
+
+type IntentEntry = { agent: Agent; choice: Intent };
+const MARKET_ACTIONS = new Set(['trade', 'steal', 'stock', 'withdraw']);
+
+/** Reads a summary straight from a world state, so a past world can be described without a live engine. */
+export function summarize(state: State): Summary {
+  const { grid, agents, tick, businesses, tallies } = state;
+  const onLand = { food: 0, water: 0 }, carried = { food: 0, water: 0 }, stored = { food: 0, water: 0 };
+  for (const resource of RESOURCES) {
+    onLand[resource] = grid[resource].reduce((sum, value) => sum + value, 0);
+    for (const agent of agents) carried[resource] += agent[resource];
+    for (const shop of businesses) stored[resource] += shop.stock[resource];
+  }
+  const deathsBy = Object.fromEntries(CAUSES.map(cause => [cause, 0])) as Record<Cause, number>;
+  let deaths = 0, sick = 0, females = 0, males = 0, believers = 0, wellFed = 0;
+  for (const agent of agents) {
+    if (!agent.death) {
+      if (agent.sick) sick++;
+      if (agent.sex === 'female') females++; else males++;
+      if (agent.religion !== null) believers++;
+      if (agent.food > 0 && agent.water > 0 && agent.hunger < 400 && agent.thirst < 400) wellFed++;
+    } else { deaths++; deathsBy[agent.death.cause]++; }
+  }
+  const days = Math.floor(tick / HOURS_PER_DAY);
+  return { tick, year: 1 + Math.floor(days / DAYS_PER_YEAR), day: 1 + days % DAYS_PER_YEAR,
+    hour: tick % HOURS_PER_DAY, living: agents.length - deaths, deaths, deathsBy, females, males, sick, supplied: wellFed, believers,
+    births: agents.length - FOUNDERS,
+    generation: agents.reduce((max, a) => Math.max(max, a.generation), 1), shelters: state.shelters.filter(s => s.completed !== null).length,
+    businesses: businesses.filter(shop => shop.closed === null).length, businessesFounded: businesses.length,
+    technologies: state.tech.length, governments: state.governments.length, religions: state.religions.length,
+    season: seasonAt(tick), game: grid.game.reduce((sum, units) => sum + units, 0),
+    nextSign: (state.divine.at(-1)?.tick ?? -DIVINE_COOLDOWN) + DIVINE_COOLDOWN,
+    ...tallies, recordLimit: agents.length === PEOPLE_LIMIT, onLand, carried, stored };
+}
+
+export class Simulation {
+  #state: State;
+  // These sets are derived on restore. Their iteration order cannot affect any tile or event.
+  readonly #recharge = { food: new Set<number>(), water: new Set<number>() };
+  readonly #wood = new Set<number>();
+  readonly #herds = new Set<number>();
+  readonly #sites = new Map<number, Shelter>();
+  #acts = 0;
+  #failed = false;
+  readonly #snapshots: State[] = [];
+  readonly #snapshotEvery: number;
+
+  private constructor(state: State) {
+    this.#state = state;
+    // Smaller islands can afford more frequent snapshots; huge islands take fewer.
+    this.#snapshotEvery = state.config.size === 128 ? 50 : state.config.size === 256 ? 100 : 200;
+    for (const site of state.shelters) this.#sites.set(site.tile, site);
+    for (let tile = 0; tile < state.grid.wood.length; tile++) {
+      if (state.grid.terrain[tile] && state.grid.wood[tile] < woodCapacity(state.grid.terrain[tile])) this.#wood.add(tile);
+      if (state.grid.game[tile] > 0) this.#herds.add(tile);
+    }
+    for (const resource of RESOURCES) {
+      const cap = resource === 'food' ? state.grid.foodCap : state.grid.waterCap;
+      if (!state.config.replenishment) continue;
+      for (let tile = 0; tile < cap.length; tile++) {
+        if (state.grid[resource][tile] < cap[tile]) this.#recharge[resource].add(tile);
+      }
+    }
+  }
+
+  static create(config?: unknown): Simulation {
+    return new Simulation(generate(resolveConfig(config)));
+  }
+
+  /** Hosts must validate imported snapshots with sim-format before restoring them. */
+  static restore(state: State): Simulation {
+    return new Simulation(structuredClone(state));
+  }
+
+  /**
+   * Rebuilds a world from its configuration, re-applying the logged divine acts at the ticks they happened.
+   * Hosts use this to check that a run with signs still reproduces exactly.
+   */
+  static replay(target: State): Simulation {
+    const sim = new Simulation(generate(resolveConfig(target.config)));
+    for (;;) {
+      while (sim.#acts < target.divine.length && target.divine[sim.#acts].tick <= sim.#state.tick) {
+        const act = target.divine[sim.#acts++];
+        sim.#apply(act.power, act.tile);
+      }
+      if (sim.#state.tick >= target.tick) break;
+      sim.#applyTick();
+    }
+    return sim;
+  }
+
+  /** A god changes conditions and leaves signs. Nobody is forced to believe or choose anything. */
+  act(power: Divine, tile: number): WorldEvent[] {
+    this.#check();
+    if (!DIVINE_POWERS.includes(power)) throw new Error('Unknown sign.');
+    const state = this.#state;
+    if (!Number.isSafeInteger(tile) || tile < 0 || tile >= state.grid.terrain.length || !state.grid.terrain[tile]) {
+      throw new Error('Place the sign on land.');
+    }
+    const last = state.divine.at(-1)?.tick ?? null;
+    if (last !== null && state.tick - last < DIVINE_COOLDOWN) return [];
+    if (state.divine.length >= DIVINE_LIMIT) return [];
+    return this.#apply(power, tile);
+  }
+
+  #apply(power: Divine, tile: number): WorldEvent[] {
+    const state = this.#state, { grid } = state;
+    const events: WorldEvent[] = [];
+    const sign = (food: number, water: number) => {
+      events.push({ kind: 'sign', power, tile, food, water, tick: state.tick, seq: state.nextEvent++ });
+    };
+    state.divine.push({ tick: state.tick, power, tile });
+    if (power === 'omen') {
+      state.signs.push({ tile, tick: state.tick });
+      if (state.signs.length > SIGN_LIMIT) state.signs.splice(0, state.signs.length - SIGN_LIMIT);
+      sign(0, 0);
+      this.#record(events);
+      return events;
+    }
+    const resource = power === 'blight' ? 'food' : power === 'rain' ? 'water' : 'food';
+    let gained = 0, lost = 0;
+    for (const cell of this.#region(tile)) {
+      const cap = resource === 'food' ? grid.foodCap[cell] : grid.waterCap[cell];
+      if (power === 'blight') {
+        const removed = Math.min(2, grid[resource][cell]);
+        if (!removed) continue;
+        grid[resource][cell] -= removed;
+        state.ledger.lost[resource] += removed;
+        lost += removed;
+        if (state.config.replenishment) this.#recharge[resource].add(cell);
+      } else {
+        // Rain and bounty enrich the land itself, so even a full tile can hold more afterwards.
+        const limit = resource === 'food' ? 14 : 19;
+        const cap = resource === 'food' ? grid.foodCap[cell] : grid.waterCap[cell];
+        if (!cap) continue;
+        const target = Math.min(limit, cap + 2);
+        const added = Math.min(2, target - grid[resource][cell]);
+        if (added <= 0) continue;
+        grid[resource][cell] += added;
+        if (resource === 'food') grid.foodCap[cell] = Math.max(cap, target);
+        else grid.waterCap[cell] = Math.max(cap, target);
+        state.ledger.granted[resource] += added;
+        gained += added;
+        if (!state.config.replenishment) continue;
+        if (grid[resource][cell] < Math.max(cap, target)) this.#recharge[resource].add(cell);
+        else this.#recharge[resource].delete(cell);
+      }
+    }
+    sign(resource === 'food' ? gained - lost : 0, resource === 'water' ? gained : 0);
+    this.#record(events);
+    return events;
+  }
+
+  /** The chronicle keeps the first of each kind and the newest events, so a life can still be read from a long run. */
+  /** Soil rests slowly; hard gathering leaves ground that recovers over weeks. */
+  #restSoil(tick: number): void {
+    const { grid } = this.#state;
+    for (let tile = 0; tile < grid.soil.length; tile++) {
+      if (!grid.soil[tile] || (tile + tick) % 7) continue;
+      grid.soil[tile]--;
+    }
+  }
+
+  /** Herds grow slowly where they already live, never beyond what the land can carry. */
+  #breedHerds(): void {
+    const { grid, ledger } = this.#state;
+    for (const tile of [...this.#herds].sort((a, b) => a - b)) {
+      const cap = gameCapacity(grid.terrain[tile]);
+      if (grid.game[tile] >= cap) continue;
+      grid.game[tile]++;
+      ledger.game.regrown++;
+    }
+  }
+
+  /** Herds wander to neighboring land, so game is never in the same place for long. */
+  #moveHerds(tick: number): void {
+    const { grid, config } = this.#state;
+    for (const tile of [...this.#herds].sort((a, b) => a - b)) {
+      if (grid.game[tile] < 2 || (tile + tick) % 3) continue;
+      const to = neighbors(tile, config.size).filter(next => grid.terrain[next] && grid.game[next] < gameCapacity(grid.terrain[next]))
+        .sort((a, b) => grid.game[a] - grid.game[b] || a - b)[0];
+      if (to === undefined) continue;
+      grid.game[tile]--;
+      grid.game[to]++;
+      this.#herds.add(to);
+      if (!grid.game[tile]) this.#herds.delete(tile);
+    }
+  }
+
+  #record(events: WorldEvent[]): void {
+    const log = this.#state.chronicle;
+    for (const event of events) log.push(event);
+    if (log.length <= CHRONICLE_LIMIT) return;
+    for (let i = 0; i < log.length && log.length > CHRONICLE_LIMIT;) {
+      const event = log[i];
+      if (log.findIndex(other => other.kind === event.kind) < i) log.splice(i, 1);
+      else i++;
+    }
+  }
+
+  #region(center: number): number[] {
+    const { size } = this.#state.config;
+    const x0 = center % size, y0 = Math.floor(center / size), cells: number[] = [];
+    for (let dy = -DIVINE_RADIUS; dy <= DIVINE_RADIUS; dy++) for (let dx = -DIVINE_RADIUS; dx <= DIVINE_RADIUS; dx++) {
+      const x = x0 + dx, y = y0 + dy;
+      if (x < 0 || y < 0 || x >= size || y >= size) continue;
+      const tile = y * size + x;
+      if (this.#state.grid.terrain[tile]) cells.push(tile);
+    }
+    return cells;
+  }
+
+  get tick(): number { this.#check(); return this.#state.tick; }
+
+  snapshot(): State { this.#check(); return structuredClone(this.#state); }
+
+  inspect(id: number): Agent | null {
+    this.#check();
+    const agent = this.#state.agents[id - 1];
+    return agent ? structuredClone(agent) : null;
+  }
+
+  summary(): Summary {
+    this.#check();
+    return summarize(this.#state);
+  }
+
+  #check(): void {
+    if (this.#failed) throw new Error('The engine stopped during a tick; restore a verified checkpoint.');
+  }
+
+  step(): WorldEvent[] {
+    this.#check();
+    if (this.#state.tick >= MAX_TICK) throw new Error('Maximum simulation tick reached.');
+    try { return this.#applyTick(); }
+    catch (error) { this.#failed = true; throw error; }
+  }
+
+  #applyTick(): WorldEvent[] {
+    const state = this.#state;
+    const { grid, config, agents, ledger } = state;
+    const tick = state.tick + 1;
+    const events: WorldEvent[] = [];
+    const emit = (fact: EventFact) => { events.push({ ...fact, tick, seq: state.nextEvent++ }); };
+    const viability = agents.filter(agent => !agent.death);
+    for (const agent of viability) if (agent.plan !== null && agent.plan.until <= tick) agent.plan = null;
+    choosePlans(state, viability, this.#sites, tick);
+    const season = seasonAt(tick);
+    const growth = season === 'spring' ? 80 : season === 'summer' ? 100 : season === 'autumn' ? 130 : 300;
+    for (const resource of RESOURCES) {
+      if (!config.replenishment) continue;
+      const base = (resource === 'food' ? 10 : 3) * 100 / config.replenishment;
+      const cap = resource === 'food' ? grid.foodCap : grid.waterCap;
+      for (const tile of this.#recharge[resource]) {
+        if (resource === 'water' && season === 'winter') continue;
+        const coast = resource === 'water' && grid.terrain[tile] === LAND.coast;
+        const period = Math.max(1, Math.ceil(base * growth * (resource === 'food' ? 1 + grid.soil[tile] / 2 : coast ? 0.6 : 1) / 100));
+        if ((tick + tile) % period !== 0) continue;
+        grid[resource][tile]++;
+        ledger.regrown[resource]++;
+        if (grid[resource][tile] === cap[tile]) this.#recharge[resource].delete(tile);
+      }
+    }
+    if (tick % HOURS_PER_DAY === 3) this.#restSoil(tick);
+    if (season !== 'winter') for (const tile of this.#wood) {
+      const period = grid.terrain[tile] === LAND.forest ? 240 : 480;
+      if ((tick + tile) % period !== 0) continue;
+      grid.wood[tile]++;
+      ledger.woodRegrown++;
+      if (grid.wood[tile] === woodCapacity(grid.terrain[tile])) this.#wood.delete(tile);
+    }
+    if (tick % (7 * HOURS_PER_DAY) === 12) this.#breedHerds();
+    if (tick % HOURS_PER_DAY === 7) this.#moveHerds(tick);
+
+    const intents: IntentEntry[] = [];
+    const people = bucket(viability);
+    const occupancy = new Map([...people].map(([tile, group]) => [tile, group.length]));
+    for (const agent of viability) {
+      const child = ageAt(agent, tick) < ADULT_AGE;
+      agent.hunger = Math.min(MAX_DEBT, agent.hunger + (child ? 8 : 11));
+      agent.thirst = Math.min(MAX_DEBT, agent.thirst + (child ? 12 : 16));
+      agent.fatigue = Math.min(MAX_DEBT, agent.fatigue + 6);
+      observe(state, agent, tick, emit);
+    }
+    const market = marketIndex(state.businesses), owners = ownerIndex(state.businesses);
+    for (const agent of viability) {
+      const options = [
+        ...socialOptions(state, agent, people, this.#sites, tick),
+        ...conflictOptions(state, agent, people, tick),
+        ...businessOptions(state, agent, market, owners, tick),
+      ];
+      // A sick person mostly rests, but still eats, drinks or flees danger when it matters more.
+      if (agent.sick) options.push({ kind: 'rest', reason: 'illness', score: 95 + agent.severity * 5, tile: agent.tile, resource: null });
+      const home = agent.home === null ? undefined : state.governments.find(entry => entry.tile === agent.home);
+      const bonus = home && grid.claims[agent.tile] === home.id ? 4 : 0;
+      intents.push({ agent, choice: decide(agent, config.size, tick, occupancy, options,
+        agent.religion === null ? null : state.religions[agent.religion - 1]?.tenet ?? null, state.signs, bonus) });
+    }
+
+    for (const { agent, choice } of intents) {
+      if (choice.kind !== 'move') continue;
+      // A sign in the sky can be seen from afar, so walking to it may cross land nobody has visited yet.
+      const marked = state.signs.some(mark => mark.tile === choice.tile && tick - mark.tick <= SIGN_MEMORY);
+      const to = firstStep(agent, choice.tile, config.size, tick,
+        marked ? cell => grid.terrain[cell] !== LAND.ocean : undefined);
+      const applied = to !== null && grid.terrain[to] !== LAND.ocean;
+      if (applied) {
+        const kind = grid.terrain[to];
+        const base = kind === LAND.highland ? 7 : 3;
+        agent.fatigue = Math.min(MAX_DEBT, agent.fatigue + Math.max(1, base - grid.paths[to]) + (seasonAt(tick) === 'winter' ? 2 : 0));
+        if (grid.paths[to] < PATH_LIMIT) grid.paths[to]++;
+        agent.tile = to;
+      }
+      agent.goal = applied && to !== choice.tile ? choice.tile : null;
+      agent.decision = { ...choice, tick, outcome: applied ? 'applied' : 'unavailable' };
+    }
+    // No fixed founder always wins a stock race. Rotate over the current ascending live IDs.
+    const wounded = new Set<number>();
+    for (let index = 0; index < intents.length; index++) {
+      const { agent, choice } = intents[(index + (tick - 1) % intents.length) % intents.length];
+      if (choice.kind === 'move') continue;
+      const resource = choice.resource;
+      let applied = true;
+      if (choice.kind === 'gather' && resource) {
+        const take = state.tech.includes('toolmaking') ? 2 : 1;
+        const room = LOAD_LIMIT - agent[resource];
+        const fromLand = Math.min(take, grid[resource][agent.tile], room);
+        const fromGame = fromLand === 0 && resource === 'food' && room > 0 ? Math.min(take, grid.game[agent.tile], room) : 0;
+        applied = fromLand > 0 || fromGame > 0;
+        if (fromLand) {
+          grid[resource][agent.tile] -= fromLand;
+          agent[resource] += fromLand;
+          if (config.replenishment) this.#recharge[resource].add(agent.tile);
+          if (resource === 'food' && (agent.tile + tick) % 4 === 0 && grid.soil[agent.tile] < SOIL_LIMIT) grid.soil[agent.tile]++;
+          if (!grid[resource][agent.tile]) emit({ kind: 'resource-depleted', agent: agent.id, tile: agent.tile, resource });
+        } else if (fromGame) {
+          grid.game[agent.tile] -= fromGame;
+          agent.food += fromGame;
+          ledger.hunted.food += fromGame;
+          ledger.gameHunted += fromGame;
+          if (grid.game[agent.tile]) this.#herds.add(agent.tile);
+          else this.#herds.delete(agent.tile);
+        }
+      } else if (choice.kind === 'consume' && resource) {
+        applied = agent[resource] > 0;
+        if (applied) {
+          agent[resource]--;
+          ledger.consumed[resource]++;
+          const need = resource === 'food' ? 'hunger' : 'thirst';
+          agent[need] = Math.max(0, agent[need] - RELIEF[resource]);
+        }
+      } else if (choice.kind === 'share' && resource) {
+        const other = agents[(choice.target ?? 0) - 1];
+        applied = Boolean(other && tileDistance(agent.tile, other.tile, config.size) <= 1 && canShare(agent, other, resource));
+        if (applied && other) {
+          agent[resource]--;
+          other[resource]++;
+          emit({ kind: 'shared', agent: agent.id, tile: agent.tile, recipient: other.id, resource });
+        }
+      } else if (choice.kind === 'attack') {
+        const other = agents[(choice.target ?? 0) - 1];
+        applied = Boolean(other) && fight(state, agent, other, choice, tick, wounded, emit);
+      } else if (MARKET_ACTIONS.has(choice.kind)) {
+        applied = marketAction(state, agent, choice, tick, emit);
+      } else if (choice.kind === 'collect-wood') {
+        applied = agent.wood === 0 && grid.wood[agent.tile] > 0;
+        if (applied) {
+          agent.wood++;
+          grid.wood[agent.tile]--;
+          if (grid.wood[agent.tile] < woodCapacity(grid.terrain[agent.tile])) this.#wood.add(agent.tile);
+        }
+      } else if (choice.kind === 'build') {
+        applied = this.#contribute(agent, choice.tile, tick, emit);
+      } else if (choice.kind === 'rest') {
+        const sheltered = this.#sites.get(agent.tile)?.completed != null;
+        const fire = sheltered && state.tech.includes('fire') ? 18 : 0;
+        const winter = sheltered && seasonAt(tick) === 'winter' ? 12 : 0;
+        agent.fatigue = Math.max(0, agent.fatigue - (sheltered ? 108 + fire + winter : 72));
+      }
+      agent.goal = null;
+      agent.decision = { ...choice, tick, outcome: applied ? 'applied' : 'unavailable' };
+    }
+
+    for (const agent of viability) {
+      const hungry = agent.hunger >= 720, thirsty = agent.thirst >= 600;
+      const illness = agent.sick ? agent.severity : 0;
+      const damage = (hungry ? 18 : 0) + (thirsty ? 32 : 0) + (agent.fatigue >= 900 ? 4 : 0) + illness;
+      if (damage) agent.health = Math.max(0, agent.health - damage);
+      else if (agent.hunger < 360 && agent.thirst < 360 && agent.fatigue < 400) agent.health = Math.min(MAX_HEALTH, agent.health + 12);
+      if (agent.sick && !--agent.sick) agent.severity = 0;
+      const violent = wounded.has(agent.id);
+      // Exhaustion can compound other harm, but is not independently fatal under these rules.
+      if (!agent.health && !hungry && !thirsty && !illness && !violent) agent.health = 1;
+      const oldAge = ageAt(agent, tick) >= (63 + mix32(config.seed ^ agent.id ^ 0x8085) % 23) * HOURS_PER_YEAR;
+      if (oldAge) agent.health = 0;
+      if (agent.health) continue;
+      const cause: Cause = oldAge ? 'old-age' : violent ? 'violence' : hungry && thirsty ? 'multiple' : thirsty ? 'thirst' : hungry ? 'hunger' : 'illness';
+      agent.death = { tick, cause };
+      const partnerId = agent.partners[0] ?? null;
+      for (const id of agent.partners) {
+        const partner = agents[id - 1];
+        if (!partner) continue;
+        partner.partners = partner.partners.filter(other => other !== agent.id);
+        if (!partner.partners.length) partner.pairedAt = null;
+      }
+      agent.partners = [];
+      agent.pairedAt = null;
+      agent.plan = null;
+      agent.sick = agent.severity = 0;
+      agent.grudge = null;
+      for (const other of agents) if (other.grudge === agent.id) other.grudge = null;
+      ledger.woodLost += agent.wood;
+      agent.wood = 0;
+      for (const resource of RESOURCES) {
+        ledger.lost[resource] += agent[resource];
+        agent[resource] = 0;
+      }
+      emit({ kind: 'death', agent: agent.id, tile: agent.tile, cause });
+      handOver(state, agent, partnerId, tick, emit);
+    }
+    visitFamilies(state, viability, tick, emit);
+    catchIllness(state, viability, tick, emit);
+    tidyBusinesses(state, tick, emit);
+    foundBusinesses(state, viability, this.#sites, tick, emit);
+    formGovernments(state, viability, this.#sites, tick, emit);
+    discoverTechnologies(state, viability, this.#sites, tick, emit);
+    spreadFaiths(state, viability, this.#sites, tick, emit);
+    state.tick = tick;
+    this.#record(events);
+    if (tick % this.#snapshotEvery === 0 && this.#snapshots.length < (state.config.size === 128 ? 40 : state.config.size === 256 ? 30 : 20)) {
+      this.#snapshots.push(structuredClone(state));
+    }
+    return events;
+  }
+
+  /** Re-executes a deterministic world from its configuration and re-applies logged divine acts. */
+  static replayFor(target: State, until: number): Simulation {
+    const sim = new Simulation(generate(resolveConfig(target.config)));
+    for (;;) {
+      while (sim.#acts < target.divine.length && target.divine[sim.#acts].tick <= sim.#state.tick) {
+        const act = target.divine[sim.#acts++];
+        sim.#apply(act.power, act.tile);
+      }
+      if (sim.#state.tick >= until) break;
+      sim.#applyTick();
+    }
+    return sim;
+  }
+
+  /**
+   * Builds a read-only view of the world as it stood at `tick`, from the nearest kept snapshot,
+   * without touching the live world. Returns null when no snapshot reaches that far back.
+   */
+  viewAt(tick: number): State | null {
+    this.#check();
+    if (!Number.isSafeInteger(tick) || tick < 0 || tick > this.#state.tick) throw new Error('Cannot look back to that time.');
+    if (tick === this.#state.tick) return structuredClone(this.#state);
+    let baseIndex = -1;
+    for (let i = 0; i < this.#snapshots.length; i++) {
+      if (this.#snapshots[i].tick <= tick) baseIndex = i;
+      else break;
+    }
+    if (baseIndex < 0) return null;
+    const copy = new Simulation(structuredClone(this.#snapshots[baseIndex]));
+    for (let t = copy.#state.tick; t < tick; t++) copy.#applyTick();
+    return structuredClone(copy.#state);
+  }
+
+  /** Restore the live world to an earlier snapshot and replay forward to exactly `tick`. */
+  rewindTo(tick: number): void {
+    this.#check();
+    if (!Number.isSafeInteger(tick) || tick < 0 || tick > this.#state.tick) {
+      throw new Error('Cannot look back to that time.');
+    }
+    if (tick === this.#state.tick) return;
+    // Find the nearest snapshot at or before the target tick.
+    let baseIndex = -1;
+    for (let i = 0; i < this.#snapshots.length; i++) {
+      if (this.#snapshots[i].tick <= tick) baseIndex = i;
+      else break;
+    }
+    if (baseIndex < 0) throw new Error('No saved history reaches that far back.');
+    // Discard snapshots newer than the target; they would no longer apply.
+    this.#snapshots.splice(baseIndex + 1);
+    // Rebuild the engine from the snapshot, then step forward tick by tick.
+    const rebuilt = new Simulation(structuredClone(this.#snapshots[baseIndex]));
+    for (let t = rebuilt.#state.tick; t < tick; t++) rebuilt.#applyTick();
+    this.#state = rebuilt.#state;
+    this.#sites.clear();
+    for (const site of this.#state.shelters) this.#sites.set(site.tile, site);
+    this.#acts = this.#state.divine.length;
+    this.#rebuildIndexes();
+  }
+
+  /** Ticks at which a full world state was kept for looking back, oldest first. */
+  history(): number[] { return this.#snapshots.map(s => s.tick); }
+
+  /** Rebuild derived recharge, timber and herd sets after a rewind. */
+  #rebuildIndexes(): void {
+    const state = this.#state;
+    for (const resource of RESOURCES) {
+      const cap = resource === 'food' ? state.grid.foodCap : state.grid.waterCap;
+      if (!state.config.replenishment) continue;
+      for (let tile = 0; tile < cap.length; tile++) {
+        if (state.grid[resource][tile] < cap[tile]) this.#recharge[resource].add(tile);
+      }
+    }
+    for (let tile = 0; tile < state.grid.wood.length; tile++) {
+      if (state.grid.terrain[tile] && state.grid.wood[tile] < woodCapacity(state.grid.terrain[tile])) this.#wood.add(tile);
+      if (state.grid.game[tile] > 0) this.#herds.add(tile);
+    }
+  }
+
+  #contribute(agent: Agent, tile: number, tick: number, emit: (fact: EventFact) => void): boolean {
+    const { config, grid, shelters } = this.#state;
+    if (!agent.wood || !grid.terrain[tile] || tileDistance(agent.tile, tile, config.size) > 1) return false;
+    let site = this.#sites.get(tile);
+    if (!site) {
+      if (agent.tile !== tile) return false;
+      site = { tile, wood: 0, builders: [], completed: null };
+      this.#sites.set(tile, site);
+      shelters.push(site);
+    }
+    if (site.completed !== null || (site.wood === SHELTER_WOOD - 1 && site.builders.length === 1 && site.builders[0] === agent.id)) return false;
+    agent.wood--;
+    site.wood++;
+    if (!site.builders.includes(agent.id)) site.builders.push(agent.id);
+    if (site.wood === SHELTER_WOOD) {
+      site.completed = tick;
+      emit({ kind: 'shelter-built', agent: agent.id, tile, builders: [...site.builders] });
+    }
+    return true;
+  }
+}

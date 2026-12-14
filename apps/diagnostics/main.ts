@@ -1,0 +1,579 @@
+import { ageAt, HOURS_PER_DAY, HOURS_PER_YEAR } from '../../packages/sim-core/model.ts';
+import type { WorldEvent } from '../../packages/sim-core/model.ts';
+import type { Divine } from '../../packages/sim-core/model.ts';
+import { Atlas, zoomArea } from './atlas.ts';
+import type { Layer, Zoom } from './atlas.ts';
+import type { PersonView, Reply, Request, Snapshot } from './protocol.ts';
+import { browserStorage } from './storage.ts';
+import { dispatch, lifeStory } from './narrative.ts';
+import { Trends, TREND_COLORS, TREND_KEYS, TREND_LABELS } from './trends.ts';
+
+function get<T extends HTMLElement = HTMLElement>(id: string): T { return document.getElementById(id) as T; }
+const atlas = new Atlas(get<HTMLCanvasElement>('map'));
+const status = get('status');
+const seed = get<HTMLInputElement>('seed');
+const reset = get<HTMLButtonElement>('reset');
+const verify = get<HTMLButtonElement>('verify');
+const play = get<HTMLButtonElement>('play');
+const picker = get<HTMLSelectElement>('person');
+const overview = get<HTMLButtonElement>('overview');
+const events = get('events');
+const buttons = [...document.querySelectorAll<HTMLButtonElement>('button[data-ticks]')];
+const layerButtons = [...document.querySelectorAll<HTMLButtonElement>('button[data-layer]')];
+const newsButtons = [...document.querySelectorAll<HTMLButtonElement>('button[data-news]')];
+const sickList = get('sick-list');
+const deathList = get('death-list');
+const faithList = get('faith-list');
+const size = get<HTMLSelectElement>('size');
+const powerButtons = [...document.querySelectorAll<HTMLButtonElement>('button[data-power]')];
+const divineStatus = get('divine-status');
+const storyDay = get<HTMLInputElement>('story-day');
+const storyDayLabel = get('story-day-label');
+const storyPlace = get('story-place');
+const storySettlement = get('story-settlement');
+const dispatchText = get('dispatch');
+const storyProse = get('story-prose');
+const trendsKey = get('trends-key');
+const trendsNote = get('trends-note');
+const zoomButtons = [...document.querySelectorAll<HTMLButtonElement>('button[data-zoom]')];
+const trends = new Trends(get<HTMLCanvasElement>('trends'));
+const trails = new Map<number, number[]>();
+const rewindSlider = get<HTMLInputElement>('rewind');
+const rewindLabel = get('rewind-label');
+const backNow = get<HTMLButtonElement>('back-now');
+const saveButton = get<HTMLButtonElement>('save');
+const saveName = get<HTMLInputElement>('save-name');
+const savedList = get('saved-list');
+const exportButton = get<HTMLButtonElement>('export');
+const importButton = get<HTMLButtonElement>('import');
+const importFile = get<HTMLInputElement>('import-file');
+const storageStatus = get('storage-status');
+const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+const legends = {
+  people: 'Yellow dots: people · Green marks: game herds · Brown: worn paths · Dark patches: tired soil · Purple: shelters · Small squares: stalls · Rings: settlements and their land',
+  faiths: 'Dots are colored by faith · Grey: no faith · Same color means the same religion',
+  food: 'Green: food available · Orange: running low · Red: empty · Pale dots: people',
+  water: 'Blue: water available · Orange: running low · Red: empty · Pale dots: people',
+};
+let world: Snapshot | null = null;
+let layer: Layer = 'people';
+let zoom: Zoom = 'close';
+let news: 'latest' | 'milestones' = 'latest';
+let following: number | null = null;
+let place: number | null = null;
+let armed: Divine | null = null;
+let busy = false, playing = false;
+let timer: ReturnType<typeof setTimeout> | undefined;
+let listKey = '', familyKey = '', optionsCount = 0;
+let lastSign = 0, pendingSign: string | null = null;
+let pendingSave: 'keep' | 'download' | null = null;
+
+function controls() {
+  const locked = busy || playing;
+  const viewingPast = world !== null && world.viewing !== null;
+  reset.disabled = seed.disabled = size.disabled = locked;
+  for (const button of [...buttons, verify]) button.disabled = locked || !world || viewingPast;
+  // Signs stay clickable while the world plays; choosing one pauses it.
+  for (const button of powerButtons) button.disabled = busy || !world || viewingPast;
+  play.disabled = viewingPast || !world?.summary.living || (busy && !playing);
+  play.textContent = !world ? 'Making the island…' : playing ? '❚❚ Pause' : '▶ Play';
+  const history = world?.history ?? [];
+  backNow.disabled = !world || !viewingPast;
+  rewindSlider.disabled = !world || history.length === 0;
+  saveButton.disabled = !world || locked || viewingPast;
+  exportButton.disabled = !world || viewingPast;
+  importButton.disabled = locked;
+  for (const button of zoomButtons) button.disabled = !world;
+}
+/** The tick the live world is actually at. */
+function liveNow(world: Snapshot): number { return world.liveTick ?? world.summary.tick; }
+/** The tick currently shown, which is the live tick unless we are looking back. */
+function viewingNow(world: Snapshot): number { return world.viewing ?? liveNow(world); }
+function report(text: string, error = false) {
+  if (status.textContent !== text) status.textContent = text;
+  status.classList.toggle('error', error);
+}
+function request(message: Request, label?: string) {
+  if (busy) return;
+  if (label) report(label);
+  busy = true;
+  controls();
+  worker.postMessage(message);
+}
+function stop(text?: string) {
+  playing = false;
+  clearTimeout(timer);
+  if (text) report(text);
+  controls();
+}
+function playStep() {
+  if (playing && !busy) request({ command: 'advance', ticks: 3 });
+}
+function redraw() {
+  if (!world) return;
+  atlas.draw(world, layer, following, place, trails, zoom);
+  overview.disabled = following === null && place === null;
+  const area = zoomArea(world.size, zoom);
+  get('marker').textContent = following !== null ? `FOLLOWING PERSON ${following}`
+    : place !== null ? 'NEWS LOCATION' : area >= world.size ? `${world.size} × ${world.size} SQUARES` : `${area} × ${area} OF ${world.size}`;
+  get('map-legend').textContent = legends[layer];
+}
+function setZoom(next: Zoom) {
+  zoom = next;
+  for (const item of zoomButtons) item.setAttribute('aria-pressed', String(item.dataset.zoom === next));
+  redraw();
+}
+function setLayer(next: Layer) {
+  layer = next;
+  for (const item of layerButtons) item.setAttribute('aria-pressed', String(item.dataset.layer === next));
+  redraw();
+}
+function follow(id: number | null) {
+  if (id !== null && !world?.people[id - 1]) return;
+  following = id;
+  place = null;
+  picker.value = id === null ? '' : String(id);
+  familyKey = '';
+  redraw();
+  renderPerson();
+  renderStory();
+}
+function why(person: PersonView): string {
+  const { decision: d, death, sick } = person;
+  if (death) return `${person.name} died of ${cause(death.cause)} on day ${Math.floor(death.tick / HOURS_PER_DAY) + 1}.`;
+  if (sick) return `${person.name} is ill and resting whenever they safely can.`;
+  if (!d) return person.parents ? 'Just born. They start with food and water from their parents.' : 'Just arrived. Press Play to see what they do.';
+  const resource = d.resource === 'water' ? 'drinking water' : 'food';
+  const reason = d.resource === 'water' ? 'thirsty' : 'hungry';
+  if (d.outcome === 'unavailable') {
+    if (d.kind === 'gather') return `Tried to gather ${resource}, but there was none left when it was their turn.`;
+    if (d.kind === 'share') return 'Tried to share supplies, but the other person moved away or no longer needed them.';
+    if (d.kind === 'attack') return 'Went to fight, but their opponent moved out of reach.';
+    if (d.kind === 'trade') return 'Went to buy, but the stall was empty or they lacked the other resource.';
+    if (d.kind === 'steal') return 'Went to steal from a stall, but someone was guarding it.';
+    return 'Tried to act, but could not finish that action this hour.';
+  }
+  switch (d.kind) {
+    case 'move': return d.reason === 'known-resource' ? `Heading toward a known source of ${resource} to replenish their supplies.` :
+      d.reason === 'family' ? 'Heading back to the shelter they call home.' : d.reason === 'shelter' ? 'Looking for wood to help build a shelter.' :
+      d.reason === 'business' ? 'Heading back to the stall they run.' : 'Exploring nearby land to find useful places.';
+    case 'gather': return `Gathering ${resource} so they have some for later.`;
+    case 'consume': return `${d.resource === 'water' ? 'Drinking' : 'Eating'} because they were ${reason}.`;
+    case 'rest': return d.reason === 'illness' ? 'Resting to recover from illness.' : 'Resting because they were tired.';
+    case 'share': return `Gave ${resource} to Person ${d.target}, who needed it.`;
+    case 'collect-wood': return 'Collecting wood to help build a shelter.';
+    case 'build': return 'Contributed wood to a shared shelter.';
+    case 'attack': return d.reason === 'revenge' ? `Fighting Person ${d.target} back after a robbery.` :
+      `Fighting Person ${d.target} for ${resource} out of desperation.`;
+    case 'trade': return `Buys ${resource} at a neighbor's stall.`;
+    case 'steal': return `Stealing ${resource} from an unguarded stall out of desperation.`;
+    case 'stock': return `Stocking their own stall with ${resource}.`;
+    case 'withdraw': return `Taking ${resource} from their own stall.`;
+    case 'wait': return 'Waiting in place; no other action was worth taking right now.';
+  }
+}
+function writeReadings(target: HTMLElement, readings: [string, string][]) {
+  target.replaceChildren(...readings.map(([label, value]) => {
+    const div = document.createElement('div'), dt = document.createElement('dt'), dd = document.createElement('dd');
+    dt.textContent = label; dd.textContent = value; div.append(dt, dd);
+    return div;
+  }));
+}
+function renderPerson() {
+  const person = world && following !== null ? world.people[following - 1] : undefined;
+  get('person-card').hidden = !person;
+  if (!person || !world) return;
+  const age = ageAt(person, person.death?.tick ?? world.summary.tick);
+  const years = Math.floor(age / HOURS_PER_YEAR);
+  const days = Math.floor(age / HOURS_PER_DAY);
+  get('person-action').textContent = why(person);
+  get('person-bio').textContent = `${person.name} · ${person.sex === 'female' ? 'woman' : 'man'} · ${person.religion === null ? 'no faith' : world.religions[person.religion - 1]?.name ?? 'no faith'} · ${years ? `${years} ${years === 1 ? 'year' : 'years'} old` : `${days} ${days === 1 ? 'day' : 'days'} old`} · Generation ${person.generation} · ${person.partners.length} ${person.partners.length === 1 ? 'partner' : 'partners'}`;
+  const need = (value: number) => value < 250 ? 'Low' : value < 550 ? 'Rising' : 'High';
+  writeReadings(get('person-needs'), [['Health', `${Math.round(person.health / 10)}%`], ['Mind', `${person.genius}/100`], ['Illness', person.sick ? `${Math.ceil(person.sick / 24)} days` : 'None'],
+    ['Hunger', need(person.hunger)], ['Thirst', need(person.thirst)], ['Tiredness', need(person.fatigue)], ['Plan today', person.plan ? planLabel(person.plan.kind) : 'None'],
+    ['Wood carried', String(person.wood)], ['Food carried', String(person.food)], ['Water carried', String(person.water)]]);
+  const children = world.people.filter(child => child.parents?.includes(person.id)).map(child => child.id);
+  const key = JSON.stringify([person.id, person.parents, person.partners, children]);
+  if (familyKey === key) return;
+  familyKey = key;
+  const family = get('person-family'); family.replaceChildren();
+  const groups: [string, number[]][] = [['Parents', person.parents ?? []], ['Partners', person.partners], ['Children', children]];
+  for (const [label, ids] of groups) {
+    if (!ids.length) continue;
+    const prefix = document.createElement('span'); prefix.textContent = `${label}:`; family.append(prefix);
+    for (const id of ids) {
+      const button = document.createElement('button'); button.type = 'button'; button.textContent = `Person ${id}`;
+      button.addEventListener('click', () => { follow(id); picker.focus({ preventScroll: true }); }); family.append(button);
+    }
+  }
+}
+function cause(value: string): string {
+  return value === 'multiple' ? 'hunger and thirst' : value === 'old-age' ? 'old age' : value === 'violence' ? 'their wounds' : value === 'illness' ? 'illness' : value;
+}
+function headline(event: WorldEvent) {
+  switch (event.kind) {
+    case 'death': return `Person ${event.agent} died of ${cause(event.cause)}.`;
+    case 'shared': return `Person ${event.agent} shared ${event.resource} with Person ${event.recipient}.`;
+    case 'birth': return `Person ${event.agent} was born to People ${event.parents.join(' and ')} (generation ${event.generation}).`;
+    case 'family-formed': return `People ${event.agent} and ${event.partner} formed a household.`;
+    case 'shelter-built': return `${event.builders.length} people finished building a shelter together.`;
+    case 'resource-depleted': return `Person ${event.agent} took the last ${event.resource} from a spot.`;
+    case 'resource-discovered': return `Person ${event.agent} found ${event.resource === 'water' ? 'drinking water' : 'food'}.`;
+    case 'fight': return event.motive === 'revenge'
+      ? `Person ${event.agent} fought Person ${event.target} for revenge; Person ${event.winner} won.`
+      : `Person ${event.agent} attacked Person ${event.target} for ${event.resource}; Person ${event.winner} won.`;
+    case 'theft': return `Person ${event.agent} stole ${event.resource} from Person ${event.owner}'s stall.`;
+    case 'fell-ill': return `Person ${event.agent} fell ill.`;
+    case 'business-opened': return `Person ${event.agent} opened a ${event.good} stall.`;
+    case 'business-closed': return `A ${event.good} stall closed (${event.why === 'no-customers' ? 'no customers' : 'its owner died'}).`;
+    case 'business-inherited': return `Person ${event.agent} took over Person ${event.from}'s ${event.good} stall.`;
+    case 'trade': return `Person ${event.agent} bought ${event.resource} from Person ${event.owner}'s stall.`;
+    case 'tech-discovered': return `Person ${event.agent} worked out ${event.tech}.`;
+    case 'religion-founded': return `Person ${event.agent} made up a new faith: ${event.name}.`;
+    case 'converted': return `Person ${event.agent} joined ${event.name}.`;
+    case 'sign': return event.power === 'omen' ? 'A sign appeared in the sky. Nobody is told what it means.'
+      : event.power === 'rain' ? `Rain fell across the region (${event.water > 0 ? '+' : ''}${event.water} water).`
+      : event.power === 'bounty' ? `The land yielded more food (${event.food > 0 ? '+' : ''}${event.food} food).`
+      : `A blight struck the region (${event.food} food).`;
+    case 'government-formed': return `A settlement chose Person ${event.agent} as its leader and adopted a rule of ${event.law === 'provision' ? 'sharing food with the needy' : 'shelter first'}.`;
+  }
+}
+function renderNews(force = false) {
+  const items = world?.[news] ?? [];
+  const key = `${news}:${items.map(e => e.seq).join(',')}`;
+  if (!force && (key === listKey || events.contains(document.activeElement))) return;
+  listKey = key;
+  events.replaceChildren();
+  if (!items.length) {
+    const li = document.createElement('li'); li.textContent = news === 'latest' ? 'Nothing yet. Press Play.' : 'No milestones yet. Try skipping ahead.'; events.append(li);
+  }
+  for (const event of [...items].reverse()) {
+    const row = document.createElement('li'), button = document.createElement('button'), date = document.createElement('span');
+    button.type = 'button'; date.textContent = `Day ${Math.floor(event.tick / HOURS_PER_DAY) + 1} · Show on map`;
+    button.append(date, headline(event)); row.append(button); events.append(row);
+    button.addEventListener('click', () => {
+      following = null; picker.value = ''; place = event.tile;
+      redraw(); renderPerson();
+      atlas.canvas.scrollIntoView({ block: 'nearest' });
+      overview.focus({ preventScroll: true });
+    });
+  }
+}
+function roster(target: HTMLElement, rows: [number, string, string][], empty: string) {
+  const key = rows.map(row => row.join(':')).join('|');
+  if (target.dataset.key === key) return;
+  target.dataset.key = key;
+  target.replaceChildren();
+  if (!rows.length) {
+    const li = document.createElement('li'); li.textContent = empty; target.append(li); return;
+  }
+  for (const [id, date, text] of rows) {
+    const row = document.createElement('li'), button = document.createElement('button'), when = document.createElement('span');
+    button.type = 'button'; when.textContent = date; button.append(when, text); row.append(button); target.append(row);
+    button.addEventListener('click', () => {
+      follow(id);
+      get('follow-title').scrollIntoView({ block: 'nearest' });
+    });
+  }
+}
+function renderPeople() {
+  if (!world) return;
+  const day = (tick: number) => `Day ${Math.floor(tick / HOURS_PER_DAY) + 1}`;
+  const living = world.people.filter(person => !person.death);
+  const sick = living.filter(person => person.sick > 0).sort((a, b) => b.sick - a.sick || a.id - b.id)
+    .map(person => [person.id, day(world!.summary.tick), ` ${person.name} · ${person.sex} · ill for about ${Math.ceil(person.sick / 24)} more days`] as [number, string, string]);
+  roster(sickList, sick, 'Nobody is sick right now.');
+  const dead = world.people.filter(person => person.death).sort((a, b) => b.death!.tick - a.death!.tick || a.id - b.id).slice(0, 12)
+    .map(person => [person.id, day(person.death!.tick), ` ${person.name} died of ${cause(person.death!.cause)}`] as [number, string, string]);
+  roster(deathList, dead, 'Nobody has died yet.');
+  const followers = new Map<number, number>();
+  for (const person of living) if (person.religion !== null) followers.set(person.religion, (followers.get(person.religion) ?? 0) + 1);
+  const faithLabel = (religion: { tenet: string }) => religion.tenet === 'share' ? 'sharing' : religion.tenet === 'shelter' ? 'building' :
+    religion.tenet === 'wander' ? 'wandering' : 'keeping';
+  const faiths = world.religions.map(religion => ({ religion, count: followers.get(religion.id) ?? 0 }))
+    .sort((a, b) => b.count - a.count || a.religion.id - b.religion.id)
+    .map(({ religion, count }) => [religion.founder, `${religion.name} · ${religion.kind === 'invented' ? 'made up on the island' : 'brought by the founders'}`,
+      ` · ${count} ${count === 1 ? 'follower' : 'followers'} · ${faithLabel(religion)}`] as [number, string, string]);
+  roster(faithList, faiths, 'No faiths yet.');
+}
+function renderDivine() {
+  for (const button of powerButtons) button.setAttribute('aria-pressed', String(button.dataset.power === armed));
+  if (!world) { divineStatus.textContent = 'Choose a sign, then tap the map.'; return; }
+  const wait = world.summary.nextSign - world.summary.tick;
+  divineStatus.textContent = armed !== null ? `Tap the map to place ${armed === 'omen' ? 'a sign' : armed}.`
+    : wait > 0 ? `The island is quiet for ${Math.ceil(wait / HOURS_PER_DAY)} more ${Math.ceil(wait / HOURS_PER_DAY) === 1 ? 'day' : 'days'}.`
+    : 'Choose a sign, then tap the map.';
+}
+function planLabel(kind: string): string {
+  return kind === 'store-food' ? 'Store food' : kind === 'store-water' ? 'Store water' : kind === 'build' ? 'Build a shelter'
+    : kind === 'family' ? 'Find a partner' : kind === 'trade' ? 'Trade at the stall' : 'Wander';
+}
+function paragraph(text: string): HTMLParagraphElement {
+  const p = document.createElement('p'); p.textContent = text; return p;
+}
+function renderStory() {
+  const snapshot = world;
+  const person = snapshot && following !== null ? snapshot.people[following - 1] : undefined;
+  const day = Math.max(1, Number(storyDay.value) || 1);
+  storyDayLabel.textContent = String(day);
+  storySettlement.replaceChildren();
+  if (!snapshot) return;
+  const week = dispatch(day, snapshot.people, snapshot.religions, snapshot.chronicle);
+  dispatchText.replaceChildren(...week.map(paragraph));
+  if (!person) {
+    storyPlace.textContent = 'Nobody is being followed.';
+    storyProse.replaceChildren(paragraph('Follow a person to read their life.'));
+    return;
+  }
+  storyPlace.textContent = `${person.name} · ${person.sex === 'female' ? 'woman' : 'man'} · ${person.religion === null ? 'no faith' : snapshot.religions[person.religion - 1]?.name ?? 'no faith'} · ${person.plan ? planLabel(person.plan.kind) : 'no plan today'}`;
+  const home = person.home;
+  const government = home === null ? undefined : snapshot.governments.find(entry => entry.tile === home);
+  const residents = home === null ? 0 : snapshot.people.filter(other => !other.death && other.home === home).length;
+  const stalls = home === null ? 0 : snapshot.businesses.filter(shop => shop.closed === null && shop.tile === home).length;
+  writeReadings(storySettlement, [
+    ['Home', home === null ? 'None' : `Shelter at square ${home}`],
+    ['Leader', government ? `Person ${government.leader}` : 'None'],
+    ['Rule', government ? government.law === 'provision' ? 'Provision' : 'Shelter first' : 'None'],
+    ['Residents', String(residents)],
+    ['Stalls', String(stalls)],
+    ['Health', `${Math.round(person.health / 10)}%`],
+    ['Faith', person.religion === null ? 'No faith' : snapshot.religions[person.religion - 1]?.name ?? 'No faith'],
+    ['Life', person.death ? `Died of ${cause(person.death.cause)}` : `${Math.floor(ageAt(person, snapshot.summary.tick) / HOURS_PER_YEAR)} years old`],
+  ]);
+  const lines = lifeStory(person, snapshot.people, snapshot.religions, snapshot.chronicle);
+  const key = `${person.id}:${day}:${week.join('|')}:${lines.join('|')}`;
+  if (storyProse.dataset.key === key) return;
+  storyProse.dataset.key = key;
+  storyProse.replaceChildren(...lines.map(paragraph));
+}
+function renderTrends() {
+  const latest = trends.latest;
+  const key = latest ? `${latest.tick}` : 'none';
+  if (trendsKey.dataset.key !== key) {
+    trendsKey.dataset.key = key;
+    trendsKey.replaceChildren(...TREND_KEYS.map(name => {
+      const item = document.createElement('li');
+      item.textContent = `${TREND_LABELS[name]} ${latest ? latest[name] : '—'}`;
+      item.style.color = TREND_COLORS[name];
+      return item;
+    }));
+  }
+  const viewingPast = world !== null && world.viewing !== null;
+  trendsNote.textContent = viewingPast ? 'The lines pause while you look back at an earlier day.'
+    : latest ? `The lines follow the live world from day 1. Latest point: day ${Math.floor(latest.tick / HOURS_PER_DAY) + 1}.`
+    : 'The lines begin when the island starts to play.';
+}
+function update(snapshot: Snapshot) {
+  if (snapshot.terrain) {
+    following = place = null;
+    armed = null;
+    trails.clear();
+    trends.reset();
+    lastSign = 0;
+    pendingSign = null;
+    storyDay.value = '1';
+    delete storyDay.dataset.touched;
+    picker.length = 1; optionsCount = 0;
+    familyKey = '';
+  }
+  world = snapshot;
+  const { summary } = world;
+  if (snapshot.terrain || snapshot.viewing === null) { trends.sample(snapshot); trends.draw(); }
+  for (const person of snapshot.people) {
+    if (person.death) { trails.delete(person.id); continue; }
+    const path = trails.get(person.id) ?? [];
+    if (path[path.length - 1] !== person.tile) path.push(person.tile);
+    if (path.length > 6) path.shift();
+    trails.set(person.id, path);
+  }
+  for (const event of snapshot.latest) {
+    if (event.kind === 'sign' && event.seq > lastSign) { lastSign = event.seq; pendingSign = headline(event); }
+  }
+  storyDay.max = String(Math.max(1, summary.day));
+  if (!storyDay.dataset.touched || Number(storyDay.value) > summary.day) storyDay.value = String(Math.max(1, summary.day));
+  // The rewind slider only offers the moments a full world state was kept, never arbitrary hours.
+  const live = liveNow(snapshot);
+  const shown = viewingNow(snapshot);
+  const firstSnapshot = snapshot.history[0] ?? 0;
+  rewindSlider.min = String(Math.min(firstSnapshot, live));
+  rewindSlider.max = String(live);
+  rewindSlider.value = String(Math.min(Math.max(shown, firstSnapshot), live));
+  rewindLabel.textContent = shown >= live ? 'now' : `day ${Math.floor(shown / HOURS_PER_DAY) + 1} of day ${Math.floor(live / HOURS_PER_DAY) + 1} · looking back`;
+  for (const key of ['living', 'deaths', 'births', 'shelters', 'sick', 'supplied', 'businesses', 'fights', 'females', 'males', 'technologies', 'governments', 'religions', 'believers', 'game', 'generation', 'tick'] as const) get(key).textContent = String(summary[key]);
+  get('season').textContent = summary.season.charAt(0).toUpperCase() + summary.season.slice(1);
+  get('map-caption').textContent = `MAP ${world.seed}`;
+  get('date').textContent = `${summary.season.charAt(0).toUpperCase() + summary.season.slice(1)}, year ${summary.year}, day ${summary.day}, ${String(summary.hour).padStart(2, '0')}:00`;
+  get('limit').hidden = !summary.recordLimit;
+  get('digest').textContent = world.digest;
+  for (let i = optionsCount; i < world.people.length; i++) picker.add(new Option(world.people[i].name, String(world.people[i].id)));
+  optionsCount = world.people.length;
+  redraw(); renderPerson(); renderPeople(); renderDivine(); renderStory(); renderTrends(); renderNews(Boolean(snapshot.terrain));
+}
+
+worker.onmessage = ({ data }: MessageEvent<Reply>) => {
+  busy = false;
+  if (data.type === 'error') {
+    if (data.restart) world = null;
+    stop(); report(data.message, true); refreshSaved(); return;
+  }
+  if (data.type === 'verified') {
+    report(data.matches ? 'Replay matches: the same map number gave exactly the same world.' : 'Replay did not match.', !data.matches);
+    controls(); return;
+  }
+  if (data.type === 'saved') {
+    const asFile = pendingSave === 'download';
+    pendingSave = null;
+    if (asFile) {
+      download({ name: saveName.value.trim() || `Island ${data.seed}`, text: data.text });
+      report('File ready to download.'); controls();
+    } else void storeWorld(data);
+    return;
+  }
+  update(data);
+  if (!data.summary.living) { stop('Everyone has died. Try another map number.'); return; }
+  if (pendingSign) { report(pendingSign); pendingSign = null; controls(); return; }
+  if (data.viewing !== null) { report(`Looking back at day ${Math.floor(data.viewing / HOURS_PER_DAY) + 1}. Press Return to now.`); controls(); return; }
+  if (playing) {
+    report('Playing · about one day per second.'); controls(); timer = setTimeout(playStep, 120);
+  } else { report(data.summary.tick ? 'Paused. Press Play to keep going.' : 'Ready. Press Play to start.'); controls(); }
+};
+
+async function storeWorld(saved: { text: string; tick: number; seed: number; size: number; people: number }) {
+  const name = saveName.value.trim() || `Island ${saved.seed}, day ${Math.floor(saved.tick / HOURS_PER_DAY) + 1}`;
+  const entry = { name, saved: Date.now(), tick: saved.tick, seed: saved.seed, size: saved.size, people: saved.people, text: saved.text };
+  try {
+    await browserStorage.put(entry);
+    storageStatus.textContent = `Saved as “${name}”.`;
+    saveName.value = '';
+    await refreshSaved();
+  } catch (error) {
+    storageStatus.textContent = `${error instanceof Error ? error.message : 'Could not store the world.'} Use Download file instead.`;
+    download(entry);
+  }
+  controls();
+}
+function download(entry: { name: string; text: string }) {
+  const blob = new Blob([entry.text], { type: 'application/json' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = `${entry.name.replace(/[^\w -]+/g, '').trim() || 'civilization-zero'}.cz0.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+}
+async function refreshSaved() {
+  if (!browserStorage.available()) { storageStatus.textContent = 'This browser cannot keep saved worlds here. Download a file instead.'; return; }
+  try {
+    const saved = await browserStorage.list();
+    savedList.replaceChildren();
+    if (!saved.length) {
+      const li = document.createElement('li'); li.className = 'muted'; li.textContent = 'Nothing saved yet.'; savedList.append(li); return;
+    }
+    for (const entry of saved) {
+      const li = document.createElement('li'), name = document.createElement('span'), load = document.createElement('button'), remove = document.createElement('button');
+      name.className = 'saved-name';
+      name.append(entry.name);
+      const meta = document.createElement('span'); meta.className = 'saved-meta';
+      meta.textContent = `Island ${entry.seed} · day ${Math.floor(entry.tick / HOURS_PER_DAY) + 1} · ${entry.size} × ${entry.size}`;
+      name.append(meta);
+      load.type = 'button'; load.className = 'quiet'; load.textContent = 'Open';
+      remove.type = 'button'; remove.className = 'quiet'; remove.textContent = 'Remove';
+      load.addEventListener('click', async () => {
+        const full = await browserStorage.get(entry.name);
+        if (full?.text) request({ command: 'load', text: full.text }, `Opening “${entry.name}”…`);
+      });
+      remove.addEventListener('click', async () => {
+        await browserStorage.remove(entry.name);
+        await refreshSaved();
+      });
+      li.append(name, load, remove);
+      savedList.append(li);
+    }
+  } catch (error) {
+    storageStatus.textContent = error instanceof Error ? error.message : 'Could not list saved worlds.';
+  }
+}
+
+play.addEventListener('click', () => {
+  if (playing) { stop(busy ? 'Pausing…' : 'Paused. Press Play to keep going.'); return; }
+  playing = true; report('Playing…'); controls(); playStep();
+});
+rewindSlider.addEventListener('change', () => {
+  if (!world) return;
+  const tick = Number(rewindSlider.value);
+  if (!Number.isFinite(tick)) return;
+  stop();
+  request({ command: 'rewind', tick }, `Looking back to day ${Math.floor(tick / HOURS_PER_DAY) + 1}…`);
+});
+backNow.addEventListener('click', () => {
+  if (!world) return;
+  stop();
+  request({ command: 'rewind', tick: liveNow(world) }, 'Returning to today…');
+});
+saveButton.addEventListener('click', () => { stop(); pendingSave = 'keep'; request({ command: 'save' }, 'Saving this island…'); });
+exportButton.addEventListener('click', () => {
+  if (!world) return;
+  stop();
+  pendingSave = 'download';
+  request({ command: 'save' }, 'Preparing the file…');
+});
+importButton.addEventListener('click', () => importFile.click());
+importFile.addEventListener('change', async () => {
+  const file = importFile.files?.[0];
+  importFile.value = '';
+  if (!file) return;
+  if (file.size > 16 * 1024 * 1024) { storageStatus.textContent = 'That file is larger than 16 MiB.'; return; }
+  const text = await file.text();
+  stop();
+  request({ command: 'load', text }, `Opening ${file.name}…`);
+});
+if (browserStorage.available()) void refreshSaved();
+else storageStatus.textContent = 'This browser cannot keep saved worlds here. Download a file instead.';
+worker.onerror = () => { world = null; busy = false; stop(); report('Something broke. Reload the page to start again.', true); };
+let resumeOnReturn = false;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    // Leaving the app stops the loop; coming back resumes it, so a glance away does not end the run.
+    resumeOnReturn = playing;
+    if (playing) stop('Paused while away. It will resume when you come back.');
+  } else if (resumeOnReturn) {
+    resumeOnReturn = false;
+    if (!playing && world) { playing = true; report('Playing…'); controls(); playStep(); }
+  }
+});
+get('config').addEventListener('submit', event => { event.preventDefault(); stop(); request({ command: 'new', seed: seed.valueAsNumber, size: Number(size.value) }, 'Making a new island…'); });
+for (const button of buttons) button.addEventListener('click', () => request({ command: 'advance', ticks: Number(button.dataset.ticks) }, 'Skipping ahead…'));
+verify.addEventListener('click', () => request({ command: 'verify' }, 'Replaying from the very start…'));
+picker.addEventListener('change', () => follow(picker.value ? Number(picker.value) : null));
+overview.addEventListener('click', () => follow(null));
+atlas.canvas.addEventListener('click', event => {
+  if (!world) return;
+  if (armed !== null) {
+    const tile = atlas.findTile(event);
+    if (tile === null) { report('That is water. Place the sign on land.', true); return; }
+    const power = armed;
+    armed = null; stop(); renderDivine();
+    request({ command: 'divine', power, tile }, power === 'omen' ? 'A sign appears…' : `${power} over the region…`);
+    return;
+  }
+  const id = atlas.findPerson(event, world);
+  if (id !== null) { follow(id); get('follow-title').scrollIntoView({ block: 'nearest' }); return; }
+  report('Choose Rain, Bounty, Blight or Omen first, then tap the map.');
+});
+for (const button of powerButtons) button.addEventListener('click', () => {
+  if (playing) stop('Paused for a sign.');
+  const power = button.dataset.power as Divine;
+  armed = armed === power ? null : power;
+  if (armed === 'rain') setLayer('water');
+  else if (armed === 'bounty' || armed === 'blight') setLayer('food');
+  else if (armed === 'omen') setLayer('people');
+  renderDivine();
+});
+for (const button of layerButtons) button.addEventListener('click', () => setLayer(button.dataset.layer as Layer));
+for (const button of zoomButtons) button.addEventListener('click', () => setZoom(button.dataset.zoom as Zoom));
+for (const button of newsButtons) button.addEventListener('click', () => {
+  news = button.dataset.news as typeof news;
+  for (const item of newsButtons) item.setAttribute('aria-pressed', String(item === button));
+  renderNews(true);
+});
+storyDay.addEventListener('input', () => { storyDay.dataset.touched = 'yes'; renderStory(); });
+request({ command: 'new', seed: seed.valueAsNumber, size: Number(size.value) }, 'Making the island…');
