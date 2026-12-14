@@ -1,3 +1,4 @@
+import { trust } from './personality.ts';
 import { ADULT_AGE, FIGHT_COOLDOWN, HOURS_PER_YEAR, LOAD_LIMIT, ageAt } from './model.ts';
 import type { Agent, EventFact, Intent, Resource, State } from './model.ts';
 import { kin, needFor } from './community.ts';
@@ -17,7 +18,8 @@ export function conflictOptions(state: State, agent: Agent, people: Buckets, tic
   if (agent.temper >= 50) for (const resource of ['water', 'food'] as const) {
     const need = needFor(agent, resource);
     if (agent[resource] || need < 480) continue;
-    const victim = nearby.filter(other => other[resource] > 0 && !agent.partners.includes(other.id) && !kin(agent, other, state.agents))
+    const victim = nearby.filter(other => other[resource] > 0 &&
+        (tick <= state.config.socialAfter || agent.social.loyalty < 50 || trust(agent, other.id) < 25) && !agent.partners.includes(other.id) && !kin(agent, other, state.agents))
       .sort((a, b) => b[resource] - a[resource] || a.id - b.id)[0];
     if (victim) options.push({ kind: 'attack', reason: 'desperation', score: 120 + agent.temper + Math.floor((need - 480) / 3), tile: victim.tile, resource, target: victim.id });
   }

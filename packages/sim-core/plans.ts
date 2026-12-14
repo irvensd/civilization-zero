@@ -16,6 +16,7 @@ export function choosePlans(state: State, live: Agent[], sites: ReadonlyMap<numb
     if (agent.food < 3) kind = 'store-food';
     else if (agent.water < 3) kind = 'store-water';
     else if (site && site.completed === null) kind = 'build';
+    else if (tick > state.config.socialAfter && shop && agent.social.ambition >= 65) kind = 'trade';
     else if (agent.partners.length === 0 && ageAt(agent, tick) < 50 * HOURS_PER_YEAR) kind = 'family';
     else if (shop) kind = 'trade';
     agent.plan = { kind, until: tick + HOURS_PER_DAY };

@@ -27,7 +27,8 @@ export function formGovernments(state: State, live: Agent[], sites: ReadonlyMap<
     if (residents.length < GOVERNMENT_MIN_RESIDENTS) continue;
     const adults = residents.filter(person => !person.sick && person.health >= 600 && ageAt(person, tick) >= ADULT_AGE);
     if (!adults.length) continue;
-    const leader = [...adults].sort((a, b) => b.genius - a.genius || b.temper - a.temper || a.id - b.id)[0];
+    const standing = (a: Agent) => a.genius + (tick > state.config.socialAfter ? Math.trunc(a.social.reputation / 4) : 0);
+    const leader = [...adults].sort((a, b) => standing(b) - standing(a) || b.temper - a.temper || a.id - b.id)[0];
     const land = [...area].reduce((sum, tile) => sum + state.grid.food[tile], 0);
     const law: Law = land < residents.length * 2 ? 'provision' : 'shelter';
     state.governments.push({ id: state.governments.length + 1, tile: site.tile, leader: leader.id, formed: tick, law, name: settlementName(state.config.seed, site.tile, tick) });

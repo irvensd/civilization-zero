@@ -1,3 +1,4 @@
+import { personality, sharingBonus, trust } from './personality.ts';
 import { ADULT_AGE, BIRTH_INTERVAL, HOURS_PER_DAY, HOURS_PER_YEAR, MAX_HEALTH, SHELTER_WOOD, ageAt, partnerCapacity, personName } from './model.ts';
 import type { Agent, EventFact, Intent, Resource, Shelter, State } from './model.ts';
 import { mix32 } from './random.ts';
@@ -39,7 +40,8 @@ export function socialOptions(state: State, agent: Agent, people: Buckets, sites
           ageAt(other, tick) < ADULT_AGE && other[resource] === 0 && agent[resource] >= 2;
         if (canShare(agent, other, resource) || kinCare) {
           const fellowship = ownTenet === 'share' && faith(other) === 'share' && other.religion === agent.religion ? 10 : 0;
-          options.push({ kind: 'share', reason: 'help', score: 62 + Math.floor(needFor(other, resource) / 4) + (kinCare ? 14 : 0) + fellowship, tile: other.tile, resource, target: other.id });
+          options.push({ kind: 'share', reason: 'help', score: 62 + Math.floor(needFor(other, resource) / 4) + (kinCare ? 14 : 0) + fellowship +
+            (tick > state.config.socialAfter ? sharingBonus(agent, other) : 0), tile: other.tile, resource, target: other.id });
         }
       }
     }
@@ -113,7 +115,8 @@ export function visitFamilies(state: State, live: Agent[], tick: number, emit: (
     for (const adult of nearby) {
       if (residents >= 6) break;
       if (!willing(adult) || (adult.home !== null && adult.home !== site.tile) || !canStartFamily(adult, tick)) continue;
-      const other = nearby.find(person => person.id !== adult.id && person.sex !== adult.sex && willing(person) &&
+      const other = nearby.find(person =>
+        (tick <= state.config.socialAfter || (trust(adult, person.id) > -25 && trust(person, adult.id) > -25)) && person.id !== adult.id && person.sex !== adult.sex && willing(person) &&
         !adult.partners.includes(person.id) && (person.home === null || person.home === site.tile) &&
         canStartFamily(person, tick) && !kin(adult, person, state.agents));
       if (!other) continue;
@@ -152,7 +155,7 @@ export function visitFamilies(state: State, live: Agent[], tick: number, emit: (
         memory.push({ ...record, visits: 0 });
         if (memory.length === 4) break;
       }
-      state.agents.push({ id, name: personName(id), tile: site.tile,
+      state.agents.push({ social: personality(state.config.seed, id), id, name: personName(id), tile: site.tile,
         sex: mutation & 1 ? 'male' : 'female',
         religion: mother.religion,
         curiosity: inherit(mother.curiosity, father.curiosity, mutation % 15 - 7),

@@ -1,8 +1,18 @@
-# Survival, community and faith model: rules v10
+# Survival, community and faith model: rules v11
 
 ## Overview
 
 The kernel tests whether local behavioral rules produce observable survival and failure. It is not a historical or physiological reconstruction. The simulation uses integer quantities, a bounded grid and one authoritative tick counter. One tick represents one hour; a calendar year is 365 days. Movement is one cardinal tile per tick; ocean is impassable and more than one agent can occupy a land tile.
+
+## Human Nature
+
+Each person starts with seeded ambition, generosity, loyalty and forgiveness (0–100). Generosity, trust weighted by loyalty and the recipient's reputation adjust sharing scores. Ambitious merchants prioritize trade when supplied, and high ambition can qualify an adult to open a stall. Reputation contributes up to 25 points either way in leadership selection. A newborn takes one quarter of the parents' average reputation, rounded toward zero.
+
+Trust is directional and capped at ±100. A score of 25 means trust, mutual trust indicates friendship, and −25 means rivalry. Rivals decline new partnerships with one another. Loyal people avoid robbing trusted people. Giving supplies, receiving care, building together, forming a household, raising children, trading, theft, conflict and loss can create personal memories. Receiving aid as a child adds two points of generosity. Being harmed as a child reduces forgiveness by three.
+
+At 18:00 people on the same tile pair off in ID order for a conversation, unless they are rivals. Negative trust recovers by one to five points per evening after at least a day apart. A grudge can end when trust recovers, the offender gives aid, revenge resolves it or the offender dies. Each person retains up to ten recent contacts and eight recent memories. A forgotten contact has neutral trust. These records survive death, saving and replay.
+
+Version 10 migration verifies the previous digest and records the saved tick as socialAfter. During replay, personality effects and new memories start strictly after that tick. No earlier social encounters are inferred.
 
 ## Design concepts
 
@@ -45,4 +55,4 @@ Compare outcomes across seeds and parameters before interpreting trends. Circula
 - An observer may act as a god: rain or bounty gives up to two units per land tile in a small region and raises what those tiles can hold, a blight removes up to two food units there as an explicit loss, and an omen leaves a sign. Gifts are recorded in a `granted` ledger column and losses in `lost`, so nothing appears from nowhere. Signs are recorded with their tick and tile and replay exactly; each act waits seven days. The observer's last acts are marked on the map and named in the news, so an act is never silent. People are never forced: a sign is only an event they may notice, argue about, or ignore, and a recent sign merely lets a quieter mind make up a faith. The engine records no divine act that the host did not send, and no act changes a person's traits, faith, partners or choices directly.
 - A settlement that chooses a leader also takes a name from a fixed list, seeded by its location and founding tick. The name is part of the canonical state, so it replays and reloads identically.
 - The engine keeps a full copy of the world every 50 hours on a small island, every 100 on a large one and every 200 on a huge one, keeping at most 40, 30 and 20 copies. Looking back to a past day rebuilds a read-only world from the nearest kept copy and replays forward; it never changes the live world, and the map dims so a past day cannot be mistaken for today. Looking back therefore lands on those kept moments, not on arbitrary hours.
-- A checkpoint stores the world at a committed tick, including settlements and their names, and is checksummed and versioned. Loading restores a paused world and refuses files whose schema, rules, generator or random versions differ. Saved worlds and their files are copies on the observer's own device, not a shared or authenticated archive, and the browser may evict them under storage pressure.
+- A checkpoint stores the world at a committed tick, including settlements and their names, and is checksummed and versioned. Loading restores a paused world and accepts the current version and the version 10 migration described above. Saved worlds and their files are copies on the observer's own device, not a shared or authenticated archive, and the browser may evict them under storage pressure.

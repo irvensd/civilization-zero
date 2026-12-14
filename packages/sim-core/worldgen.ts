@@ -1,3 +1,4 @@
+import { personality } from './personality.ts';
 import { FAITH_NAMES, FAITH_SIZES, FOUNDERS, FEMALE_FOUNDERS, HOURS_PER_YEAR, LAND, MAX_HEALTH, TENETS, WORLD_FAITHS, gameCapacity, personName, woodCapacity } from './model.ts';
 import type { Agent, Grid, Religion, State, WorldConfig } from './model.ts';
 import { mix32, nextRandom, stream } from './random.ts';
@@ -167,7 +168,7 @@ export function generate(config: WorldConfig): State {
       assigned += FAITH_SIZES[kind];
     }
     const agents: Agent[] = spawns.map((tile, i) => ({
-      id: i + 1, name: personName(i + 1), tile, sex: i < FEMALE_FOUNDERS ? 'female' : 'male',
+      social: personality(config.seed, i + 1), id: i + 1, name: personName(i + 1), tile, sex: i < FEMALE_FOUNDERS ? 'female' : 'male',
       curiosity: roll(101), thrift: roll(101), genius: roll(101), openness: roll(101), religion: faithOf[i],
       hunger: 40 + roll(110), thirst: 40 + roll(145), fatigue: roll(80), health: MAX_HEALTH,
       temper: mix32(config.seed ^ Math.imul(i + 1, 0x7feb352d) ^ 0x7e3a) % 101,

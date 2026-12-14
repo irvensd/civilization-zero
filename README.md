@@ -2,13 +2,19 @@
 
 Civilization Zero starts with a deterministic, headless survival engine. One hundred autonomous founders explore a seeded mainland and try to stay alive on an island of 128, 256 or 512 squares. Food and water are finite, needs accrue every simulated hour, and the engine accounts for every unit gained, transferred, consumed, stolen or lost. People form households, open small stalls, fall ill, fight over scarce supplies, choose leaders, hold the faiths they arrived with and invent new ones. There are no scripted events or hidden supplies.
 
+## Human Nature
+
+Advance a few days and choose **Bonds**. **Find trust** and **Find a rivalry** jump to the strongest positive or negative tie between living people that meets the threshold. **View profile** opens the selected person's traits, standing, recent memories and contacts. Click a contact to see the other side. Trust can be one-sided. A gray button means no qualifying connection exists yet.
+
+**Moving a world from Generations:** use **Download file** in the old site and **Open a file** in Human Nature. Browser libraries are local to each site. The version 10 checksum is verified before migration. Existing decisions and family history remain intact. Social traits are seeded by person ID and island seed, and personal histories begin after the last saved hour. New saves use version 11. Keep the original file for the older site.
+
 ## Generations and the living atlas
 
 Use **New island** to choose a living population limit from 100 to 1024 (default 512). Select **Generations** to compare cohorts. Under **Follow a person**, select a generation to find a living representative, or an archived member if none survive. Follow family links across five generations. A dagger marks a deceased relative. Children can learn up to four resource locations from their parents.
 
 Choose **Settlements** for claimed land, tap unoccupied land to zoom and inspect local stocks, and use **Centre** to return to the island. The Weather button toggles decorative clouds, rain and snow. Seasonal terrain, elevation, paths and settlement claims come from the engine. Cosmetic weather never changes resources. The **Rain** intervention still affects real water stocks.
 
-Schema and rules 10 require a new world or a version 10 checkpoint. Use the previous release for version 9 saves. The archive grows with population history and portable saves are limited to 16 MiB. Survival over many generations depends on the island and its people.
+Schema and rules 11 accept new worlds and checkpoints from versions 10 and 11. Use a version 9 release for version 9 saves. The archive grows with population history and portable saves are limited to 16 MiB. Survival over many generations depends on the island and its people.
 
 ## Run it
 

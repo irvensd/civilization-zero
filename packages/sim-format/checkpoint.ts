@@ -1,3 +1,5 @@
+import { BOND_LIMIT, MEMORY_SLOTS, MOMENTS, personality } from '../sim-core/personality.ts';
+import type { Social } from '../sim-core/personality.ts';
 import { integer, object, resolveConfig } from '../sim-core/config.ts';
 import { BUSINESS_LIMIT, CAUSES, CHRONICLE_LIMIT, DIVINE_LIMIT, DIVINE_POWERS, FOUNDERS, GOVERNMENT_LIMIT, HOURS_PER_DAY, HOURS_PER_YEAR, LAWS, LOAD_LIMIT, MAX_DEBT, MAX_HEALTH, MAX_TICK, MEMORY_LIMIT, PARTNER_LIMIT, PATH_LIMIT, MAX_LIVING, MAX_PERSON_ID, PLAN_KINDS, RELIGION_LIMIT, SEXES, SHELTER_WOOD, SIGN_LIMIT, SOIL_LIMIT, STALL_LIMIT, TECHS, TENETS, VERSIONS, WORLD_FAITHS, gameCapacity, woodCapacity } from '../sim-core/model.ts';
 import type { Agent, Business, DivineAct, Government, Grid, Law, Ledger, Observation, Plan, Religion, Shelter, Sign, State, Tallies, Tenet, Tech, Totals, WorldEvent } from '../sim-core/model.ts';
@@ -59,7 +61,11 @@ function canonicalJSON(value: unknown): string {
 }
 
 export async function stateDigest(state: State): Promise<string> {
-  const bytes = new TextEncoder().encode(canonicalJSON([VERSIONS, canonicalPayload(state)]));
+  return digestOf([VERSIONS, canonicalPayload(state)]);
+}
+
+async function digestOf(input: unknown): Promise<string> {
+  const bytes = new TextEncoder().encode(canonicalJSON(input));
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
@@ -109,7 +115,29 @@ function loadGrid(value: unknown, size: number): Grid {
   return grid;
 }
 
-function loadAgent(value: unknown, i: number, grid: Grid, tick: number): Agent {
+function loadSocial(value: unknown, id: number, count: number, born: number, until: number): Social {
+  const raw = object(value, 'personality');
+  const stats = (key: string) => integer(raw[key], 0, 100, key);
+  const when = (entry: Record<string, unknown>) => {
+    const other = integer(entry.id, 1, count, 'social contact');
+    if (other === id) throw new Error('Invalid self relationship');
+    return { id: other, tick: integer(entry.tick, Math.max(1, born), until, 'memory date') };
+  };
+  const bonds = array(raw.bonds, BOND_LIMIT, 'bonds').map(item => {
+    const bond = object(item, 'bond');
+    return { ...when(bond), trust: integer(bond.trust, -100, 100, 'trust') };
+  });
+  if (new Set(bonds.map(b => b.id)).size !== bonds.length) throw new Error('Duplicate bond');
+  const moments = array(raw.moments, MEMORY_SLOTS, 'moments').map(item => {
+    const moment = object(item, 'moment');
+    return { ...when(moment), kind: tag(moment.kind, MOMENTS, 'memory kind') };
+  });
+  return { ambition: stats('ambition'), generosity: stats('generosity'), loyalty: stats('loyalty'),
+    forgiveness: stats('forgiveness'), reputation: integer(raw.reputation, -100, 100, 'reputation'),
+    legacy: integer(raw.legacy, -25, 25, 'family reputation'), bonds, moments };
+}
+
+function loadAgent(value: unknown, i: number, grid: Grid, tick: number, count: number, legacySeed?: number): Agent {
   const obj = object(value, 'agent');
   const id = integer(obj.id, i + 1, i + 1, 'agent id');
   function tileField(raw: unknown, field: string): number {
@@ -171,7 +199,8 @@ function loadAgent(value: unknown, i: number, grid: Grid, tick: number): Agent {
   const food = integer(obj.food, 0, LOAD_LIMIT, 'carried food'), water = integer(obj.water, 0, LOAD_LIMIT, 'carried water');
   if ((death && (death.tick <= born || food > 0 || water > 0 || wood > 0 || partners.length > 0 || grudge !== null || plan !== null)) ||
     (tick === born ? Boolean(decision) : decision?.tick !== (death?.tick ?? tick))) throw new Error('Inconsistent agent status');
-  return { id, name: string(obj.name, 80, 'agent name'), tile: tileField(obj.tile, 'agent tile'), sex, religion,
+  const social = legacySeed === undefined ? loadSocial(obj.social, id, count, born, death?.tick ?? tick) : personality(legacySeed, id);
+  return { id, social, name: string(obj.name, 80, 'agent name'), tile: tileField(obj.tile, 'agent tile'), sex, religion,
     curiosity: integer(obj.curiosity, 0, 100, 'curiosity'), thrift: integer(obj.thrift, 0, 100, 'thrift'), temper, genius, openness,
     hunger: integer(obj.hunger, 0, MAX_DEBT, 'hunger'), thirst: integer(obj.thirst, 0, MAX_DEBT, 'thirst'),
     fatigue: integer(obj.fatigue, 0, MAX_DEBT, 'fatigue'), health, sick, severity, lastFight, grudge, food, water,
@@ -184,12 +213,15 @@ export async function decodeSave(text: string): Promise<State> {
   const envelope = object(JSON.parse(text), 'save');
   if (envelope.magic !== MAGIC) throw new Error('Not a Civilization Zero checkpoint');
   const versions = object(envelope.versions, 'versions');
-  for (const [key, v] of Object.entries(VERSIONS)) {
+  const legacy = versions.schema === 10 && versions.rules === 10;
+  const expected = legacy ? { ...VERSIONS, schema: 10, rules: 10 } : VERSIONS;
+  for (const [key, v] of Object.entries(expected)) {
     if (versions[key] !== v) throw new Error(`Incompatible checkpoint ${key} version`);
   }
   const obj = object(envelope.payload, 'payload');
   const config = resolveConfig(obj.config);
   const tick = integer(obj.tick, 0, MAX_TICK, 'tick');
+  if (legacy) config.socialAfter = tick;
   const nextEvent = integer(obj.nextEvent, 1, 1 + 16 * MAX_LIVING * tick, 'event sequence');
   const founderRandomState = integer(obj.founderRandomState, 1, 0xffffffff, 'random state');
   const grid = loadGrid(obj.grid, config.size);
@@ -201,7 +233,7 @@ export async function decodeSave(text: string): Promise<State> {
     if ((object(record, 'agent').death === null) !== (i < living.length)) throw new Error('Invalid archive membership');
   }
   records.sort((a, b) => Number(object(a, 'agent').id) - Number(object(b, 'agent').id));
-  const agents = records.map((agent, i) => loadAgent(agent, i, grid, tick));
+  const agents = records.map((agent, i) => loadAgent(agent, i, grid, tick, records.length, legacy ? config.seed : undefined));
   if (agents.length < FOUNDERS) throw new Error('Missing founders');
   const built = new Map<number, Shelter>();
   const shelters = array(obj.shelters, grid.terrain.length, 'shelters').map(value => {
@@ -342,6 +374,13 @@ export async function decodeSave(text: string): Promise<State> {
     + shelters.reduce((sum, s) => sum + s.wood, 0) + ledger.woodLost;
   if (woodStock !== grid.terrain.reduce((sum, terrain) => sum + woodCapacity(terrain), 0) + ledger.woodRegrown) throw new Error('Imbalanced wood ledger');
   const state: State = { config, tick, nextEvent, founderRandomState, grid, agents, ledger, shelters, businesses, tech, religions, governments, tallies, divine, signs, chronicle };
-  if (await stateDigest(state) !== envelope.digest) throw new Error('Checkpoint digest mismatch');
+  if (legacy) {
+    // Recreate the validated v10 payload for checksum verification before enabling the new rules.
+    const payload = canonicalPayload(state);
+    const { socialAfter, ...oldConfig } = config;
+    const previous = ({ social, ...rest }: Agent) => rest;
+    const old = { ...payload, config: oldConfig, agents: payload.agents.map(previous), archive: payload.archive.map(previous) };
+    if (await digestOf([expected, old]) !== envelope.digest) throw new Error('Checkpoint digest mismatch');
+  } else if (await stateDigest(state) !== envelope.digest) throw new Error('Checkpoint digest mismatch');
   return state;
 }

@@ -57,3 +57,24 @@ h1{font-size:clamp(2.6rem,6vw,4.6rem)}
 @media(prefers-reduced-motion:reduce){#sky::before,#sky::after{animation:none!important}}
 @media(max-width:780px){.masthead{align-items:flex-start}.badge{display:none}.workspace{grid-template-columns:minmax(0,1fr)}.side{min-width:0;grid-template-columns:minmax(0,1fr)}.plate-heading{gap:5px}.map-note{font-size:.55rem}.atlas-controls{padding-inline:10px}.legend{padding:10px 14px}.intro{margin-bottom:10px}}
 @media(max-width:540px){.atlas-controls .layer-tabs:first-child{display:grid;grid-template-columns:repeat(3,1fr)}}
+/* Personal histories */
+#social-controls:not([hidden]){display:flex;gap:6px;padding:0 14px 12px;align-items:center;flex-wrap:wrap}
+#social-controls button,#see-bonds{font-size:.74rem}
+#see-bonds{margin-top:8px}
+#social-status,.standing{color:var(--accent);font:.73rem var(--mono)}
+#social-status{margin-left:auto}
+.disposition{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}
+.disposition div{font-size:.78rem;text-transform:capitalize;position:relative;padding-bottom:7px;border-bottom:3px solid #354947}
+.disposition b{float:right;font-family:var(--mono)}
+.disposition span{position:absolute;bottom:-3px;left:0;background:#87d6b9;height:3px}
+.standing{margin:14px 0}
+.ties,.memories{display:grid;gap:5px;max-height:160px;overflow:auto;font-size:.77rem;color:var(--muted)}
+.ties button,.memories button{white-space:normal;text-align:left;font-weight:450;font-size:.77rem;padding:6px}
+.ties button{border-left-width:3px;display:flex;justify-content:space-between;gap:6px}
+.ties button span,.memories span{font:.72rem var(--mono);color:var(--accent);white-space:nowrap}
+.memories{list-style:none;margin:0;padding:0;gap:0}
+.memories li{display:flex;align-items:center;gap:5px;border-bottom:1px solid var(--line)}
+.memories button{background:transparent;border-color:transparent}
+.traits-help{margin:12px 0;font-size:.78rem;line-height:1.5;color:var(--muted)}
+.traits-help summary{cursor:pointer;color:var(--text)}
+@media(max-width:540px){.atlas-controls .layer-tabs:first-child{grid-template-columns:repeat(4,minmax(0,1fr))}.atlas-controls .layer-tabs:first-child button{padding-inline:2px;font-size:.68rem}.atlas-controls [data-layer="lands"]{grid-column:span 2;order:1}.atlas-controls [data-layer="food"],.atlas-controls [data-layer="water"]{order:2}#social-status{margin:2px 0}}

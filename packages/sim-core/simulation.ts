@@ -1,3 +1,4 @@
+import { experience, socialDay } from './personality.ts';
 import { resolveConfig } from './config.ts';
 import { ADULT_AGE, CAUSES, CHRONICLE_LIMIT, DAYS_PER_YEAR, DIVINE_COOLDOWN, DIVINE_LIMIT, DIVINE_POWERS, DIVINE_RADIUS, FOUNDERS, HOURS_PER_DAY, HOURS_PER_YEAR, LAND, LOAD_LIMIT, MAX_DEBT, MAX_HEALTH, MAX_TICK, PATH_LIMIT, SHELTER_WOOD, SIGN_LIMIT, SIGN_MEMORY, SOIL_LIMIT, ageAt, gameCapacity, seasonAt, woodCapacity } from './model.ts';
 import type { Agent, Cause, Divine, EventFact, Intent, Shelter, State, Summary, WorldEvent } from './model.ts';
@@ -263,7 +264,10 @@ export class Simulation {
     const { grid, config, agents, ledger } = state;
     const tick = state.tick + 1;
     const events: WorldEvent[] = [];
-    const emit = (fact: EventFact) => { events.push({ ...fact, tick, seq: state.nextEvent++ }); };
+    const emit = (fact: EventFact) => {
+      events.push({ ...fact, tick, seq: state.nextEvent++ });
+      experience(state, fact, tick);
+    };
     const viability = this.#living;
     const beforeBirths = agents.length;
     let died = false;
@@ -445,6 +449,7 @@ export class Simulation {
       emit({ kind: 'death', agent: agent.id, tile: agent.tile, cause });
       handOver(state, agent, partnerId, tick, emit);
     }
+    socialDay(state, viability, tick);
     visitFamilies(state, viability, tick, emit);
     catchIllness(state, viability, tick, emit);
     tidyBusinesses(state, tick, emit);
@@ -527,6 +532,9 @@ export class Simulation {
 
   /** Rebuild derived recharge, timber and herd sets after a rewind. */
   #rebuildIndexes(): void {
+    this.#wood.clear();
+    this.#herds.clear();
+    for (const resource of RESOURCES) this.#recharge[resource].clear();
     const state = this.#state;
     for (const resource of RESOURCES) {
       const cap = resource === 'food' ? state.grid.foodCap : state.grid.waterCap;

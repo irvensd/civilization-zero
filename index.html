@@ -11,8 +11,8 @@
 <body>
   <main class="shell">
     <header class="masthead">
-      <div><div class="eyebrow"><span class="signal"></span> SURVIVAL LAB / FIELD SYSTEMS</div><h1>Civilization <span>Zero</span></h1><p>Follow a hundred founders and their descendants through the seasons.</p></div>
-      <div class="badge">FIELD STUDY 03 <span>·</span> GENERATIONS</div>
+      <div><div class="eyebrow"><span class="signal"></span> SURVIVAL LAB / FIELD SYSTEMS</div><h1>Civilization <span>Zero</span></h1><p>Follow a hundred founders as they make friends, hold grudges and raise families.</p></div>
+      <div class="badge">FIELD STUDY 04 <span>·</span> HUMAN NATURE</div>
     </header>
     <details class="intro" aria-label="How this works">
       <summary>How to explore the island</summary>
@@ -32,9 +32,15 @@
         <section class="plate" aria-labelledby="map-title">
           <header class="plate-heading"><div><div class="eyebrow">01 / FIELD ATLAS</div><h2 id="map-title">Living atlas</h2></div><div id="map-caption" class="mono faint">INITIALIZING</div></header>
           <div class="atlas-controls" aria-label="Map controls">
-            <div class="layer-tabs" aria-label="Map layer"><button type="button" data-layer="people" aria-pressed="true">People</button><button type="button" data-layer="generations" aria-pressed="false">Generations</button><button type="button" data-layer="lands" aria-pressed="false">Settlements</button><button type="button" data-layer="faiths" aria-pressed="false">Faiths</button><button type="button" data-layer="food" aria-pressed="false">Food</button><button type="button" data-layer="water" aria-pressed="false">Water</button></div>
+            <div class="layer-tabs" aria-label="Map layer"><button type="button" data-layer="people" aria-pressed="true">People</button><button type="button" data-layer="bonds" aria-pressed="false">Bonds</button><button type="button" data-layer="generations" aria-pressed="false">Generations</button><button type="button" data-layer="lands" aria-pressed="false">Settlements</button><button type="button" data-layer="faiths" aria-pressed="false">Faiths</button><button type="button" data-layer="food" aria-pressed="false">Food</button><button type="button" data-layer="water" aria-pressed="false">Water</button></div>
             <div class="layer-tabs" aria-label="Zoom"><button type="button" data-zoom="whole" aria-pressed="true">Whole</button><button type="button" data-zoom="close" aria-pressed="false">Close</button><button type="button" data-zoom="closer" aria-pressed="false">Closer</button></div>
             <button type="button" class="quiet" id="overview" disabled>Centre</button>
+          </div>
+          <div id="social-controls" hidden>
+            <button id="closest" type="button">Find trust</button>
+            <button id="rival" type="button">Find a rivalry</button>
+            <button id="read-profile" class="quiet" type="button">View profile</button>
+            <span id="social-status"></span>
           </div>
           <div class="map-window">
             <canvas id="map" width="768" height="768" role="img" aria-label="Generated continent showing terrain, freshwater sources and founder positions."></canvas>
@@ -71,12 +77,20 @@
           </form>
         </section>
         <section class="plate pad follow" aria-labelledby="follow-title">
-          <div class="eyebrow">UP CLOSE</div><h2 id="follow-title">Follow a person</h2>
+          <div class="eyebrow">HUMAN NATURE</div><h2 id="follow-title">Follow a person</h2>
           <label for="person">Tap a dot or choose a person. † marks deceased relatives.</label><select id="person"><option value="">Choose a person</option></select>
+          <button type="button" id="see-bonds" class="quiet">Show on Bonds map</button>
           <div id="cohorts" aria-label="Living and total by generation"></div>
           <div id="person-card" hidden>
             <p id="person-action" class="person-action"></p>
             <p id="person-bio" class="muted"></p>
+            <div id="person-social"></div>
+            <details class="traits-help"><summary>How personality works</summary>
+              Generosity and loyalty influence sharing. Loyal people avoid robbing friends.
+              Ambition encourages trade. Forgiveness helps grudges fade.
+              Trust ranges from −100 to +100. At +25 a person trusts someone, and at −25 considers them a rival.
+              Children start with a quarter of their parents’ average reputation. Helping improves standing, which influences leadership.
+            </details>
             <dl id="person-needs" class="readings needs"></dl>
             <h3 class="eyebrow">Family tree</h3><div id="person-family" class="family-links"></div>
           </div>

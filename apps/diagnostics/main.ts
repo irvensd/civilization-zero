@@ -1,3 +1,4 @@
+import { profile, strongest } from './relationships.ts';
 import { sky } from './landscape.ts';
 import { ageAt, HOURS_PER_DAY, HOURS_PER_YEAR } from '../../packages/sim-core/model.ts';
 import type { WorldEvent } from '../../packages/sim-core/model.ts';
@@ -52,6 +53,7 @@ const importFile = get<HTMLInputElement>('import-file');
 const storageStatus = get('storage-status');
 const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
 const legends = {
+  bonds: 'Solid mint lines show trust. Dashed coral lines show rivals. Pale lines mark acquaintances. Select a person to see their view.',
   people: 'Gold dots show people, lime dots show illness. Zoom in for springs, herds and houses. Tap land to recenter.',
   generations: 'Match dots to the generation key under Follow a person. Colors repeat every five generations.',
   lands: 'Colored borders mark claimed land. A cluster of roofs marks a settlement with a leader.',
@@ -115,6 +117,14 @@ function playStep() {
 }
 function redraw() {
   if (!world) return;
+  get('social-controls').hidden = layer !== 'bonds';
+  if (layer === 'bonds') {
+    const subject = following === null ? null : world.people[following - 1];
+    get<HTMLButtonElement>('read-profile').disabled = !subject;
+    get('social-status').textContent = subject ? subject.name + ' · ' + subject.social.bonds.length + ' contacts' : 'Choose a person or advance time to form connections.';
+    get<HTMLButtonElement>('closest').disabled = !strongest(world.people, 1);
+    get<HTMLButtonElement>('rival').disabled = !strongest(world.people, -1);
+  }
   atlas.draw(world, layer, following, place, trails, zoom);
   overview.disabled = following === null && place === null && zoom === 'whole';
   const area = zoomArea(world.size, zoom);
@@ -131,6 +141,9 @@ function setZoom(next: Zoom) {
 }
 function setLayer(next: Layer) {
   layer = next;
+  if (layer === 'bonds' && world && following === null) {
+    follow(strongest(world.people, 1) ?? world.people.find(a => !a.death)?.id ?? null);
+  }
   for (const item of layerButtons) item.setAttribute('aria-pressed', String(item.dataset.layer === next));
   redraw();
 }
@@ -198,6 +211,13 @@ function renderPerson() {
   writeReadings(get('person-needs'), [['Health', `${Math.round(person.health / 10)}%`], ['Mind', `${person.genius}/100`], ['Illness', person.sick ? `${Math.ceil(person.sick / 24)} days` : 'None'],
     ['Hunger', need(person.hunger)], ['Thirst', need(person.thirst)], ['Tiredness', need(person.fatigue)], ['Plan today', person.plan ? planLabel(person.plan.kind) : 'None'],
     ['Wood carried', String(person.wood)], ['Food carried', String(person.food)], ['Water carried', String(person.water)]]);
+  const social = get('person-social');
+  const keySocial = JSON.stringify([person.id, person.social, world.summary.deaths,
+    person.social.bonds.map(b => world!.people[b.id - 1].social.bonds.find(r => r.id === person.id)?.trust)]);
+  if (keySocial !== social.dataset.key) {
+    profile(social, person, world.people, id => { follow(id); setLayer('bonds'); });
+    social.dataset.key = keySocial;
+  }
   const children = world.people.filter(child => child.parents?.includes(person.id)).map(child => child.id);
   const relatives = world.people;
   const grandparents = [...new Set(person.parents?.flatMap(id => relatives[id - 1].parents ?? []) ?? [])];
@@ -390,6 +410,7 @@ function update(snapshot: Snapshot) {
     pendingSign = null;
     storyDay.value = '1';
     delete storyDay.dataset.touched;
+    delete get('person-social').dataset.key;
     picker.length = 1; optionsCount = 0;
     familyKey = '';
   }
@@ -589,6 +610,18 @@ document.addEventListener('visibilitychange', () => {
 get('config').addEventListener('submit', event => { event.preventDefault(); stop(); request({ command: 'new', populationLimit: population.valueAsNumber, seed: seed.valueAsNumber, size: Number(size.value) }, 'Making a new island…'); });
 for (const button of buttons) button.addEventListener('click', () => request({ command: 'advance', ticks: Number(button.dataset.ticks) }, 'Skipping ahead…'));
 verify.addEventListener('click', () => request({ command: 'verify' }, 'Replaying from the very start…'));
+for (const side of [1, -1] as const) {
+  get(side === 1 ? 'closest' : 'rival').onclick = () => {
+    if (!world) return;
+    const id = strongest(world.people, side);
+    if (id !== null) { follow(id); setZoom('closer'); }
+  };
+}
+get('read-profile').onclick = () => get('follow-title').scrollIntoView({block: 'start'});
+get('see-bonds').onclick = () => {
+  setLayer('bonds'); setZoom('closer');
+  get('map-title').scrollIntoView({block: 'start'});
+};
 picker.addEventListener('change', () => follow(picker.value ? Number(picker.value) : null));
 overview.addEventListener('click', () => { follow(null); setZoom('whole'); });
 const weather = get('weather');

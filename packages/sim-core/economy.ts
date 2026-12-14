@@ -145,7 +145,8 @@ export function foundBusinesses(state: State, live: Agent[], sites: ReadonlyMap<
     if (agent.death || agent.sick || owners.has(agent.id) || ageAt(agent, tick) < ADULT_AGE) continue;
     const site = sites.get(agent.tile);
     if (!site || site.completed === null || opened.has(site.tile)) continue;
-    if (agent.health < 700 || Math.max(agent.hunger, agent.thirst) >= 300 || (agent.thrift < 45 && agent.curiosity < 60)) continue;
+    if (agent.health < 700 || Math.max(agent.hunger, agent.thirst) >= 300 || (agent.thrift < 45 && agent.curiosity < 60 &&
+      (tick <= state.config.socialAfter || agent.social.ambition < 80))) continue;
     const taken = (resource: Resource) => state.businesses.some(shop => shop.closed === null && shop.tile === site.tile && shop.good === resource);
     const good = (['food', 'water'] as const).filter(resource => agent[resource] >= 2 && !taken(resource))
       .sort((a, b) => agent[b] - agent[a] || (a < b ? -1 : 1))[0];

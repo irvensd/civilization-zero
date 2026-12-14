@@ -1,6 +1,7 @@
+import type { Social } from './personality.ts';
 import { mix32 } from './random.ts';
 
-export const VERSIONS = Object.freeze({ schema: 10, rules: 10, generator: 9, random: 1 });
+export const VERSIONS = Object.freeze({ schema: 11, rules: 11, generator: 9, random: 1 });
 export const HOURS_PER_DAY = 24;
 export const DAYS_PER_YEAR = 365;
 export const HOURS_PER_YEAR = HOURS_PER_DAY * DAYS_PER_YEAR;
@@ -86,11 +87,12 @@ export type Reason = 'reserves' | 'exploration' | 'known-resource' | 'need' | 'f
   | 'illness' | 'desperation' | 'revenge' | 'business' | 'sign';
 export type Outcome = 'applied' | 'unavailable';
 
-export interface WorldConfig { populationLimit: number; seed: number; size: 128 | 256 | 512; ruggedness: number; foodAbundance: number; waterDensity: number; replenishment: number }
+export interface WorldConfig { socialAfter: number; populationLimit: number; seed: number; size: 128 | 256 | 512; ruggedness: number; foodAbundance: number; waterDensity: number; replenishment: number }
 export interface Observation { tile: number; seen: number; visits: number; food: number; water: number; game: number; waterSource: boolean }
 export interface Intent { kind: Action; reason: Reason; score: number; tile: number; resource: Resource | null; target?: number }
 /** Partners consent to each other; how many they accept depends on their openness. */
 export interface Agent {
+  social: Social;
   id: number; name: string; tile: number; sex: Sex; curiosity: number; thrift: number; temper: number; genius: number; openness: number;
   religion: number | null;
   hunger: number; thirst: number; fatigue: number; health: number; food: number; water: number; wood: number;

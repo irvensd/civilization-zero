@@ -1,7 +1,8 @@
+import { bondColor } from './relationships.ts';
 import { landscape, dwelling } from './landscape.ts';
 import type { Snapshot } from './protocol.ts';
 
-export type Layer = 'people' | 'lands' | 'generations' | 'faiths' | 'food' | 'water';
+export type Layer = 'people' | 'bonds' | 'lands' | 'generations' | 'faiths' | 'food' | 'water';
 export type Zoom = 'whole' | 'close' | 'closer';
 /** How many tiles across the map is shown at each zoom. */
 export const zoomArea = (size: number, zoom: Zoom) => zoom === 'whole' ? size : zoom === 'close' ? Math.ceil(size / 3) : Math.ceil(size / 6);
@@ -133,6 +134,22 @@ export class Atlas {
         : person.sick ? '#c9f27f' : layer === 'people' ? '#ffc67a' : '#fff0d2';
       const r = layer === 'lands' ? 1.5 : anchor === null ? 3 : 4.5;
       circle(x, y, r + 1.4, '#192125'); circle(x, y, r, fill);
+    }
+    if (layer === 'bonds' && subject) {
+      ctx.save();
+      ctx.fillStyle = '#0b192993'; ctx.fillRect(0, 0, width, height);
+      const [x, y] = at(subject.tile);
+      for (const bond of subject.social.bonds) {
+        const other = world.people[bond.id - 1];
+        if (other.death) continue;
+        const [tx, ty] = at(other.tile);
+        ctx.strokeStyle = bondColor(bond.trust);
+        ctx.lineWidth = Math.abs(bond.trust) >= 25 ? 3 : 1.5;
+        ctx.setLineDash(bond.trust <= -25 ? [6, 4] : []);
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(tx, ty); ctx.stroke();
+        circle(tx, ty, 7, '#132429'); circle(tx, ty, 5, ctx.strokeStyle);
+      }
+      circle(x, y, 6, '#ffca64'); ctx.restore();
     }
     const labels: { left: number; right: number; y: number }[] = [];
     if (layer === 'lands') for (const government of world.governments) {
