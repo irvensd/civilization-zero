@@ -35,8 +35,8 @@ function at(x:number,y:number) {
 }
 
 // This surface is visual only. The coastline and biome at a tile's centre stay tied to the world grid.
-export function landscape(canvas: HTMLCanvasElement, terrain: Uint8Array, elevation: Uint8Array,
-  size: number, season: Season, closeup?: HTMLCanvasElement, biome?:Uint8Array) {
+export function landscape(canvas: HTMLCanvasElement | OffscreenCanvas, terrain: Uint8Array, elevation: Uint8Array,
+  size: number, season: Season, closeup?: HTMLCanvasElement | OffscreenCanvas, biome?:Uint8Array) {
   // Massive needs one sample per tile so narrow channels survive at street zoom.
   const massive = size === MASSIVE;
   const width = massive ? size : 1536, scale = width / size;
@@ -44,8 +44,10 @@ export function landscape(canvas: HTMLCanvasElement, terrain: Uint8Array, elevat
   const ctx = canvas.getContext('2d')!;
   const img = ctx.createImageData(width, width), data = img.data;
   const coast = coastline(terrain, size);
-  const woods = Float32Array.from(terrain, b => Number(b===3));
-  const peaks = new Float32Array(width * width);
+  // Massive samples exactly one tile per pixel. Only classic maps interpolate.
+  const woods=massive?undefined:Float32Array.from(terrain,b=>Number(b===3));
+  const peaks=new Float32Array(width);
+  let west=0;
   const winter = season === 'winter', fall = season === 'autumn';
   const pines = winter ? [96,143,150] : fall ? [163,94,38] : [34,103,67];
   const meadow = winter ? [207,225,217] : fall ? [217,164,74] : season === 'summer' ? [179,180,77] : [144,184,82];
@@ -70,6 +72,7 @@ export function landscape(canvas: HTMLCanvasElement, terrain: Uint8Array, elevat
     const grain = mix32(i ^ 422)/2147483648-1;
     let r,g,b;
     if (d < (massive ? 0 : -.6)) {
+      west=peaks[x]=0;
       const wave = at(x/28,y/8)*.45 + at(x/13,y/3)*.26 + grain*.15;
       const depth = Math.max(0,(-d-(massive ? 0 : .6))*scale + wave*(massive ? .6 : 2));
       const shelf = 1/(1+depth*depth/620), shallows = 1/(1+depth*depth/45);
@@ -84,13 +87,13 @@ export function landscape(canvas: HTMLCanvasElement, terrain: Uint8Array, elevat
       const [grass,canopy,stoneColor,sandColor] = colors[zone];
       const h = massive ? elevation[i] : sample(elevation,size,px,py);
       const broad = at(x/65,y/65), detail = at(x/17,y/15), fine = at(x/4,y/4);
-      const forest = clamp(.12 + sample(woods,size,px,py)*.8 + detail*.29 + broad*.15);
+      const forest = clamp(.12 + (woods?sample(woods,size,px,py):Number(terrain[i]===3))*.8 + detail*.29 + broad*.15);
       const base = zone===ZONE.volcanic ? 99 : zone===ZONE.taiga ? 107 : zone===ZONE.rainforest ? 161 : 115;
       const mountain = smooth(clamp((h-base+17*broad+9*detail)/58));
       const ridge = 1-Math.abs(at(x/54 + detail*.29,y/61 + broad*.8) + .28*detail + .048*fine + .004*grain);
       const z = h*.9 + mountain*(ridge*67+detail*5+fine*1.2) + (1-mountain)*(detail*2 + fine*1.5);
-      peaks[i] = z;
-      const slope = d>1 ? (z-peaks[i-1])*1.4 + (z-peaks[i-width])*.75 : 0;
+      const slope=d>1?(z-west)*1.4+(z-peaks[x])*.75:0;
+      west=peaks[x]=Math.fround(z);
       const light = Math.max(-.75,Math.min(.83,slope*(massive ? .047 : .095))) + grain*.046 + broad*.1 + detail*.105;
       const snowLine = zone===ZONE.taiga ? (winter?135:season==='summer'?194:170)
         : zone>=ZONE.rainforest ? 350 : winter ? 155 : 235;

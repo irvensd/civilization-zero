@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import { ecosystems } from '../../packages/sim-core/ecosystems.ts';
+import TerrainWorker from './terrain-worker.ts?worker&inline';
 import { MapCache } from './map-cache.ts';
 import { villageAt } from './settlements.ts';
 import { villagePanel } from './village-panel.ts';
@@ -24,7 +25,8 @@ import { Trends, TREND_COLORS, TREND_KEYS, TREND_LABELS } from './trends.ts';
 function get<T extends HTMLElement = HTMLElement>(id: string): T { return document.getElementById(id) as T; }
 decorate();
 get('credits').textContent = credits;
-const atlas = new Atlas(get<HTMLCanvasElement>('map'),get<HTMLCanvasElement>('humans'));
+const atlas = new Atlas(get<HTMLCanvasElement>('map'),get<HTMLCanvasElement>('humans'),()=>new TerrainWorker());
+atlas.onSurfaceReady=redraw;
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
 atlas.reduced = motion.matches;
 motion.onchange = () => { atlas.reduced = motion.matches; redraw(); };

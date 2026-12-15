@@ -16,6 +16,23 @@ function noise(x: number, y: number, span: number, salt: number): number {
   return Math.floor((upper * (span - fy) + lower * fy) / (span * span));
 }
 
+// A ridge uses the same grid corners for many adjacent samples. Compute
+// each corner once and keep the original integer interpolation order.
+function noiseField(span:number,salt:number,size:number=MASSIVE) {
+  const stride=Math.ceil(size/span)+1;
+  const corners=new Uint8Array(stride*stride);
+  for(let y=0;y<stride;y++) for(let x=0;x<stride;x++) {
+    corners[y*stride+x]=mix32(salt ^ Math.imul(x,0x9e3779b1) ^ Math.imul(y,0x85ebca77));
+  }
+  return (x:number,y:number)=>{
+    const cx=Math.floor(x/span),cy=Math.floor(y/span),i=cy*stride+cx;
+    const fx=x-cx*span,fy=y-cy*span;
+    const upper=corners[i]*(span-fx)+corners[i+1]*fx;
+    const lower=corners[i+stride]*(span-fx)+corners[i+stride+1]*fx;
+    return Math.floor((upper*(span-fy)+lower*fy)/(span*span));
+  };
+}
+
 function retainMainland(terrain: Uint8Array, size: number): void {
   const seen = new Uint8Array(terrain.length);
   let mainland: number[] = [];
@@ -39,17 +56,20 @@ function retainMainland(terrain: Uint8Array, size: number): void {
 
 function planet(grid:Grid,salt:number) {
   const size=MASSIVE;
+  const large=[noiseField(96,salt),noiseField(32,salt^0x45b2)];
+  const little=[noiseField(24,salt),noiseField(9,salt^0x45b2)];
+  const fineAt=noiseField(8,salt^0xb13);
   for(const r of regions) {
-    const small=islands.includes(r);
+    const [broadAt,roughAt]=islands.includes(r)?little:large;
     for(const [cx,cy,rx,ry,lean] of r.ridges) {
       const padding=Math.ceil(rx*1.32+ry*Math.abs(lean)*1.32);
       for(let y=Math.max(1,Math.floor(cy-ry*1.32));y<Math.min(size-1,cy+ry*1.32);y++) {
         for(let x=Math.max(1,cx-padding);x<Math.min(size-1,cx+padding);x++) {
           const distance=((x-cx-(y-cy)*lean)/rx)**2+((y-cy)/ry)**2;
           if(distance>1.67) continue;
-          const broad=noise(x,y,small?24:96,salt)-128;
-          const rough=noise(x,y,small?9:32,salt^0x45b2)-128;
-          const fine=noise(x,y,8,salt^0xb13)-128;
+          const broad=broadAt(x,y)-128;
+          const rough=roughAt(x,y)-128;
+          const fine=fineAt(x,y)-128;
           const h=Math.floor(169-113*distance+.40*broad+.25*rough+.12*fine);
           const t=y*size+x;
           grid.elevation[t]=Math.min(255,Math.max(grid.elevation[t],h));
@@ -102,11 +122,14 @@ function makeGrid(config: WorldConfig, attempt: number, regional: boolean) {
     }
     retainMainland(grid.terrain, size);
   }
+  const moistureAt=noiseField(size===MASSIVE?52:size/8,moistureSeed,size);
   for (let tile = 0; tile < n; tile++) {
     if (!grid.terrain[tile]) continue;
     const x = tile % size, y = Math.floor(tile / size);
-    const moisture = noise(x, y, size===MASSIVE ? 52 : size / 8, moistureSeed);
-    const coast = neighbors(tile, size).some(next => !grid.terrain[next]);
+    const moisture = moistureAt(x,y);
+    // Both generators leave the outermost ring as ocean.
+    const coast = !grid.terrain[tile-1] || !grid.terrain[tile+1] ||
+      !grid.terrain[tile-size] || !grid.terrain[tile+size];
     const zone = regional && landIds ? climates.get(landIds[tile])! : 0;
     const local = ecosystems[zone];
     const high = grid.elevation[tile] >= (local?.treeLine ?? (158 - Math.floor(ruggedness / 3)));
@@ -258,11 +281,13 @@ export function generate(config: WorldConfig, regional = config.size === MASSIVE
       born: 0, initialAge: (18 + mix32(config.seed ^ (i + 1) ^ 0x1697) % 11) * HOURS_PER_YEAR,
       generation: 1, parents: null, partners: [], pairedAt: null, lastBirth: null, home: null, plan: null,
     }));
-    const initial = {
-      food: FOUNDERS * 2 + grid.food.reduce((sum, value) => sum + value, 0),
-      water: FOUNDERS * 2 + grid.water.reduce((sum, value) => sum + value, 0),
-    };
-    const game = grid.game.reduce((sum, units) => sum + units, 0);
+    const initial={food:FOUNDERS*2,water:FOUNDERS*2};
+    let game=0;
+    for(let t=0;t<grid.food.length;t++) {
+      initial.food+=grid.food[t];
+      initial.water+=grid.water[t];
+      game+=grid.game[t];
+    }
     return { config, tick: 0, nextEvent: 1, founderRandomState, grid, agents, shelters: [], businesses: [], tech: [], religions, governments: [],
       tallies: { fights: 0, thefts: 0, trades: 0 }, divine: [], signs: [], chronicle: [],
       ledger: { initial, regrown: { food: 0, water: 0 }, granted: { food: 0, water: 0 }, hunted: { food: 0, water: 0 },

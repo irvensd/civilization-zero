@@ -12,7 +12,7 @@ import { Crowd } from './humans.ts';
 import { TerrainChunks } from './terrain-chunks.ts';
 import { neighbors } from '../../packages/sim-core/spatial.ts';
 import { bondColor } from './relationships.ts';
-import { landscape } from './terrain.ts';
+import { Surfaces } from './surfaces.ts';
 import { builtLand, drawSettlements, villageAt } from './settlements.ts';
 import { CROP_STAGES, fieldOptions } from '../../packages/sim-core/villages.ts';
 import type { Snapshot } from './protocol.ts';
@@ -45,8 +45,8 @@ export function walkingRoute(land: Uint8Array, size: number, from: number, to: n
 
 export class Atlas {
   readonly #chunks=new TerrainChunks();
-  readonly #land = document.createElement('canvas');
-  readonly #ground = document.createElement('canvas');
+  readonly #surfaces=new Surfaces();
+  onSurfaceReady?:()=>void;
   readonly #ctx: CanvasRenderingContext2D;
   #terrain: Uint8Array | null = null;
   #elevation?: Uint8Array;
@@ -148,7 +148,8 @@ export class Atlas {
   get animated() { return !!this.#paint; }
   animate(time:number) { this.#paint?.(time); }
   readonly canvas: HTMLCanvasElement;
-  constructor(canvas: HTMLCanvasElement, figures?:HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, figures?:HTMLCanvasElement, createWorker?:()=>Worker) {
+    this.#surfaces.createWorker=createWorker;
     this.#figures = figures;
     this.canvas = canvas;
     this.#ctx = canvas.getContext('2d')!;
@@ -166,7 +167,7 @@ export class Atlas {
     ctx.clearRect(0,0,canvas.width,canvas.height);
     if(this.#miniDirty || this.#landMini.width!==canvas.width || this.#landMini.height!==canvas.height) {
       this.#landMini.width=canvas.width;this.#landMini.height=canvas.height;
-      this.#landMini.getContext('2d')!.drawImage(this.#land,0,0,canvas.width,canvas.height);
+      this.#landMini.getContext('2d')!.drawImage(this.#surfaces.land,0,0,canvas.width,canvas.height);
       this.#miniDirty=false;
     }
     ctx.drawImage(this.#landMini,0,0);
@@ -209,7 +210,10 @@ export class Atlas {
     if (this.#terrain && this.#elevation && this.#season !== env.season) {
       this.#season = env.season;
       this.#miniDirty=true;
-      landscape(this.#land, this.#terrain, this.#elevation, size, env.season, this.#ground, world.biome);
+      this.#surfaces.paint({terrain:this.#terrain,elevation:this.#elevation,size,season:env.season,biome:world.biome},()=>{
+        this.#miniDirty=true;
+        this.onSurfaceReady?.();
+      });
     }
     if(following!==null && following!==this.#subject) this.reset();
     this.#subject=following;
@@ -271,7 +275,7 @@ export class Atlas {
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'medium';
     const detailed=show && unit>=18*ratio;
-    const surface=detailed?this.#ground:this.#land;
+    const surface=detailed?this.#surfaces.closeup:this.#surfaces.land;
     const texel=surface.width/size;
     // Include one neighboring tile for bilinear filtering at the viewport edges.
     const sx=Math.max(0,x0-1),sy=Math.max(0,y0-1);
