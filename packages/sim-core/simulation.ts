@@ -18,10 +18,10 @@ import { discoverTechnologies, formGovernments } from './society.ts';
 import { tileDistance } from './spatial.ts';
 import { neighbors } from './spatial.ts';
 import { mix32 } from './random.ts';
-import { decide, firstStep, observe, RELIEF, RESOURCES } from './policy.ts';
+import { RouteSearch, decide, firstStep, observe, RELIEF, RESOURCES } from './policy.ts';
 import { generate } from './worldgen.ts';
 
-type IntentEntry = { agent: Agent; choice: Intent };
+type IntentEntry = { agent: Agent; choice: Intent; step?:number };
 const MARKET_ACTIONS = new Set(['trade', 'steal', 'stock', 'withdraw']);
 
 function lastSign(state: State): number | null {
@@ -81,12 +81,23 @@ function copyGrid(grid:State['grid']) {
   return Object.fromEntries(Object.entries(grid).map(([key,bytes])=>[key,bytes.slice()])) as State['grid'];
 }
 
+// Keep the UI independent of live decisions and social memories without
+// serializing the entire route memory of every person on each update.
+function displayPerson(agent:Agent):Omit<Agent,'memory'|'goal'|'discoveries'> {
+  const {memory,goal,discoveries,social,parents,partners,plan,decision,death,...person}=agent;
+  return {...person,partners:partners.slice(),parents:parents && [...parents],
+    plan:plan && {...plan},decision:decision && {...decision},death:death && {...death},
+    social:{...social,bonds:social.bonds.map(b=>({...b})),moments:social.moments.map(m=>({...m}))}};
+}
+
 export class Simulation {
   #state: State;
+  readonly #route=new RouteSearch();
   // The roster retains stable IDs for ancestry. Only this ordered subset takes turns.
   #living: Agent[];
   // These sets are derived on restore. Their iteration order cannot affect any tile or event.
   readonly #recharge = { food: new Set<number>(), water: new Set<number>() };
+  readonly #soil = new Set<number>();
   readonly #wood = new Set<number>();
   readonly #herds = new Set<number>();
   readonly #sites = new Map<number, Shelter>();
@@ -101,17 +112,7 @@ export class Simulation {
     // Smaller islands can afford more frequent snapshots; huge islands take fewer.
     this.#snapshotEvery = state.config.size === 128 ? 50 : state.config.size === 256 ? 100 : 200;
     for (const site of state.shelters) this.#sites.set(site.tile, site);
-    for (let tile = 0; tile < state.grid.wood.length; tile++) {
-      if (state.grid.terrain[tile] && state.grid.wood[tile] < woodCapacity(state.grid.terrain[tile])) this.#wood.add(tile);
-      if (state.grid.game[tile] > 0) this.#herds.add(tile);
-    }
-    for (const resource of RESOURCES) {
-      const cap = resource === 'food' ? state.grid.foodCap : state.grid.waterCap;
-      if (!state.config.replenishment) continue;
-      for (let tile = 0; tile < cap.length; tile++) {
-        if (state.grid[resource][tile] < cap[tile]) this.#recharge[resource].add(tile);
-      }
-    }
+    this.#rebuildIndexes();
   }
 
   static create(config?: unknown): Simulation {
@@ -268,20 +269,22 @@ export class Simulation {
     return events;
   }
 
-  /** The chronicle keeps the first of each kind and the newest events, so a life can still be read from a long run. */
   /** Soil rests slowly; hard gathering leaves ground that recovers over weeks. */
   #restSoil(tick: number): void {
     const { grid } = this.#state;
-    for (let tile = 0; tile < grid.soil.length; tile++) {
-      if (!grid.soil[tile] || (tile + tick) % 7) continue;
+    for (const tile of this.#soil) {
+      // Building a farm can also reset the soil between recovery days.
+      if (!grid.soil[tile]) { this.#soil.delete(tile); continue; }
+      if ((tile + tick) % 7) continue;
       setTile(grid,'soil',tile,grid.soil[tile]-1);
+      if (!grid.soil[tile]) this.#soil.delete(tile);
     }
   }
 
   /** Herds grow slowly where they already live, never beyond what the land can carry. */
   #breedHerds(): void {
     const { grid, ledger } = this.#state;
-    for (const tile of [...this.#herds].sort((a, b) => a - b)) {
+    for (const tile of this.#herds) {
       const cap = gameCapacity(grid.terrain[tile]);
       if (grid.game[tile] >= cap) continue;
       setTile(grid,'game',tile,grid.game[tile]+1);
@@ -292,8 +295,12 @@ export class Simulation {
   /** Herds wander to neighboring land, so game is never in the same place for long. */
   #moveHerds(tick: number): void {
     const { grid, config } = this.#state;
-    for (const tile of [...this.#herds].sort((a, b) => a - b)) {
-      if (grid.game[tile] < 2 || (tile + tick) % 3) continue;
+    // An earlier move can raise a later herd to two. Test its size only
+    // when its turn arrives, but skip sorting tiles outside today's group.
+    const turns:number[]=[];
+    for (const tile of this.#herds) if ((tile+tick)%3===0) turns.push(tile);
+    for (const tile of turns.sort((a,b)=>a-b)) {
+      if (grid.game[tile] < 2) continue;
       const to = neighbors(tile, config.size).filter(next => grid.terrain[next] && grid.game[next] < gameCapacity(grid.terrain[next]))
         .sort((a, b) => grid.game[a] - grid.game[b] || a - b)[0];
       if (to === undefined) continue;
@@ -304,6 +311,7 @@ export class Simulation {
     }
   }
 
+  /** Keep the first of each event kind and the newest events. */
   #record(events: WorldEvent[]): void {
     const log = this.#state.chronicle;
     for (const event of events) log.push(event);
@@ -347,6 +355,20 @@ export class Simulation {
       totals: {...stocks(grid)!},
       map: full ? {grid:copyGrid(grid)} : {patch:drain(grid)},
     };
+  }
+
+  /** Compact live updates. Saves, baseline digests and replay still use full agents. */
+  displayFrame() {
+    this.#check();
+    const {grid,agents,config,villages,shelters,businesses,governments,religions,signs,god,chronicle,divine}=this.#state;
+    const totals=stocks(grid);
+    if(!totals) throw new Error('Display update before baseline');
+    const state={
+      ...structuredClone({config,villages,shelters,businesses,governments,religions,signs,god,
+        chronicle:chronicle.slice(-400),divine:divine.slice(-8)}),
+      agents:agents.map(displayPerson)
+    };
+    return {state,summary:this.summary(),totals:{...totals},map:{patch:drain(grid)}};
   }
 
   recentEvents() { return structuredClone(this.#state.chronicle); }
@@ -452,16 +474,20 @@ export class Simulation {
       if (agent.sick) options.push({ kind: 'rest', reason: 'illness', score: 95 + agent.severity * 5, tile: agent.tile, resource: null });
       const home = agent.home === null ? undefined : state.governments.find(entry => entry.tile === agent.home);
       const bonus = home && grid.claims[agent.tile] === home.id ? 4 : 0;
-      intents.push({ agent, choice: decide(agent, config.size, tick, occupancy, options,
-        agent.religion === null ? null : state.religions[agent.religion - 1]?.tenet ?? null, state.signs, bonus) });
+      const route=this.#route;
+      const choice=decide(agent, config.size, tick, occupancy, options,
+        agent.religion === null ? null : state.religions[agent.religion - 1]?.tenet ?? null, state.signs, bonus, route);
+      intents.push({agent,choice,step:route.step});
     }
 
-    for (const { agent, choice } of intents) {
+    for (const { agent, choice, step } of intents) {
       if (choice.kind !== 'move') continue;
       // A sign in the sky can be seen from afar, so walking to it may cross land nobody has visited yet.
       const marked = state.signs.some(mark => mark.tile === choice.tile && tick - mark.tick <= SIGN_MEMORY);
-      const to = state.god?.controlled === agent.id ? choice.tile : firstStep(agent, choice.tile, config.size, tick,
-        marked || choice.reason === 'village' ? cell => grid.terrain[cell] !== LAND.ocean : undefined);
+      const extended=marked || choice.reason==='village';
+      const to = state.god?.controlled === agent.id ? choice.tile :
+        !extended && step!==undefined ? step : firstStep(agent, choice.tile, config.size, tick,
+          extended ? cell => grid.terrain[cell] !== LAND.ocean : undefined);
       const applied = to !== null && tileDistance(agent.tile,to,config.size)===1 && !!grid.terrain[to];
       if (applied) {
         const kind = grid.terrain[to];
@@ -491,7 +517,10 @@ export class Simulation {
           setTile(grid,resource,agent.tile,grid[resource][agent.tile] - fromLand);
           agent[resource] += fromLand;
           if (config.replenishment) this.#recharge[resource].add(agent.tile);
-          if (resource === 'food' && (agent.tile + tick) % 4 === 0 && grid.soil[agent.tile] < SOIL_LIMIT) setTile(grid,'soil',agent.tile,grid.soil[agent.tile]+1);
+          if (resource === 'food' && (agent.tile + tick) % 4 === 0 && grid.soil[agent.tile] < SOIL_LIMIT) {
+            this.#soil.add(agent.tile);
+            setTile(grid,'soil',agent.tile,grid.soil[agent.tile]+1);
+          }
           if (!grid[resource][agent.tile]) emit({ kind: 'resource-depleted', agent: agent.id, tile: agent.tile, resource });
         } else if (fromGame) {
           setTile(grid,'game',agent.tile,grid.game[agent.tile]-fromGame);
@@ -657,6 +686,7 @@ export class Simulation {
     const {grid,config}=this.#state;
     const sync=(index:Set<number>, active:boolean)=>active ? index.add(tile) : index.delete(tile);
     sync(this.#wood,grid.wood[tile]<woodCapacity(grid.terrain[tile]));
+    sync(this.#soil,grid.soil[tile]>0);
     sync(this.#herds,grid.game[tile]>0);
     sync(this.#recharge.food,!!config.replenishment && grid.food[tile]<grid.foodCap[tile]);
     sync(this.#recharge.water,!!config.replenishment && grid.water[tile]<grid.waterCap[tile]);
@@ -676,6 +706,7 @@ export class Simulation {
 
   /** Rebuild derived recharge, timber and herd sets after a rewind. */
   #rebuildIndexes(): void {
+    this.#soil.clear();
     this.#wood.clear();
     this.#herds.clear();
     for (const resource of RESOURCES) this.#recharge[resource].clear();
@@ -689,6 +720,7 @@ export class Simulation {
     }
     for (let tile = 0; tile < state.grid.wood.length; tile++) {
       if (state.grid.terrain[tile] && state.grid.wood[tile] < woodCapacity(state.grid.terrain[tile])) this.#wood.add(tile);
+      if (state.grid.soil[tile]) this.#soil.add(tile);
       if (state.grid.game[tile] > 0) this.#herds.add(tile);
     }
   }

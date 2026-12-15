@@ -1,5 +1,5 @@
 import { LAND, LOAD_LIMIT, MEMORY_LIMIT, ROUTE_LIMIT, SIGN_MEMORY } from './model.ts';
-import type { Action, Agent, EventFact, Intent, Resource, Sign, State, Tenet } from './model.ts';
+import type { Action, Agent, EventFact, Intent, Observation, Resource, Sign, State, Tenet } from './model.ts';
 import { neighbors, tileDistance } from './spatial.ts';
 
 const rank: Record<Action, number> = {
@@ -35,16 +35,62 @@ export function observe(state: State, agent: Agent, tick: number, emit: (event: 
   }
 }
 
-export function decide(agent: Agent, size: number, tick: number, occupancy: ReadonlyMap<number, number>, extras: readonly Intent[] = [], tenet: Tenet | null = null, signs: readonly Sign[] = [], bonus = 0): Intent {
+// Reuse a bounded scratch space per simulation. Only indices into the current
+// person's memory are stored. Chained buckets handle any coordinate collisions.
+export class RouteSearch {
+  readonly tiles=new Int32Array(MEMORY_LIMIT+1);
+  readonly steps=new Int32Array(MEMORY_LIMIT+1);
+  readonly distances=new Uint8Array(MEMORY_LIMIT+1);
+  readonly heads=new Int16Array(128);
+  readonly links=new Int16Array(MEMORY_LIMIT);
+  step?:number;
+
+  reset(memory:Observation[],size:number,start:number) {
+    if(memory.length>MEMORY_LIMIT) throw new RangeError('Route exceeds memory limit');
+    this.step=undefined;
+    this.heads.fill(-1);
+    for(let i=memory.length-1;i>=0;i--) {
+      const tile=memory[i].tile;
+      if(tile===start) continue;
+      const bucket=this.bucket(tile,size);
+      this.links[i]=this.heads[bucket];
+      this.heads[bucket]=i;
+    }
+    this.tiles[0]=start;
+  }
+
+  private bucket(tile:number,size:number) {
+    return (tile + Math.floor(tile/size)*17) & 127;
+  }
+
+  // Unlink a cell as it enters the queue, replacing a separate visited set.
+  take(memory:Observation[],tile:number,size:number,requiredTick?:number) {
+    const bucket=this.bucket(tile,size);
+    let previous=-1;
+    for(let i=this.heads[bucket];i!==-1;i=this.links[i]) {
+      const record=memory[i];
+      if(record.tile!==tile) {previous=i;continue;}
+      if(requiredTick!==undefined && record.seen!==requiredTick) return;
+      if(previous<0) this.heads[bucket]=this.links[i];
+      else this.links[previous]=this.links[i];
+      return record;
+    }
+  }
+}
+
+export function decide(agent: Agent, size: number, tick: number, occupancy: ReadonlyMap<number, number>, extras: readonly Intent[] = [], tenet: Tenet | null = null, signs: readonly Sign[] = [], bonus = 0, route=new RouteSearch()): Intent {
+  route.reset(agent.memory,size,agent.tile);
   let best: Intent = { kind: 'wait', reason: 'idle', tile: agent.tile, score: 0, resource: null };
-  function offer(next: Intent) {
+  function offer(next: Intent, first?:number) {
     if (next.score > best.score || (next.score === best.score && (
       rank[next.kind] < rank[best.kind] || (next.kind === best.kind && next.tile < best.tile)
-    ))) best = next;
+    ))) {
+      best = next;
+      route.step=first;
+    }
   }
   for (const extra of extras) offer(extra);
-  const known = new Map(agent.memory.map(item => [item.tile, item]));
-  const current = known.get(agent.tile);
+  const current = agent.memory.find(record=>record.tile===agent.tile);
   const plan = agent.plan !== null && agent.plan.until > tick ? agent.plan.kind : null;
   const scarcity = Math.floor(Math.max(agent.hunger, agent.thirst) / 14);
   offer({ kind: 'rest', reason: 'fatigue', tile: agent.tile, resource: null,
@@ -69,29 +115,31 @@ export function decide(agent: Agent, size: number, tick: number, occupancy: Read
     }
   }
   // The route graph is only what the agent remembers. The first step must be visible this tick.
-  const queue = [{ tile: agent.tile, step: agent.tile, distance: 0 }];
-  const visited = new Set([agent.tile]);
-  for (let i = 0; i < queue.length && i < ROUTE_LIMIT; i++) {
-    const node = queue[i];
-    for (const tile of neighbors(node.tile, size)) {
-      const record = known.get(tile);
-      if (!record || visited.has(tile) || (node.distance === 0 && record.seen !== tick)) continue;
-      visited.add(tile);
-      const distance = node.distance + 1, step = node.distance === 0 ? tile : node.step;
-      queue.push({ tile, step, distance });
-      for (const resource of RESOURCES) {
-        const age = tick - record.seen;
-        if (record[resource] <= 0 || age > 24) continue;
-        const crowd = age === 0 ? (occupancy.get(tile) ?? 0) : 0;
-        const own = (plan === 'store-food' && resource === 'food') || (plan === 'store-water' && resource === 'water');
-        offer({ kind: 'move', reason: 'known-resource', tile,
-          resource, score: supplyScore(resource) + (own ? 4 : 0) - distance * 11 - age + (agent.goal === tile ? 5 : 0)
-            - Math.min(120, 12 * crowd + 14 * Math.max(0, crowd - record[resource] + 1)) });
+  let count=1;
+  const {tiles,steps,distances}=route;
+  const scores={food:supplyScore('food')+(plan==='store-food'?4:0),
+    water:supplyScore('water')+(plan==='store-water'?4:0)};
+  const explore=24 + Math.floor(agent.curiosity / 5) + Math.floor(scarcity / 2) +
+    (plan === 'wander' ? 6 : 0) + (tenet === 'wander' ? 6 : 0);
+  for(let i=0;i<count && i<ROUTE_LIMIT;i++) {
+    for (const tile of neighbors(tiles[i],size)) {
+      const record=route.take(agent.memory,tile,size,i===0?tick:undefined);
+      if(!record) continue;
+      const distance=distances[i]+1, step=i===0?tile:steps[i];
+      tiles[count]=tile;
+      steps[count]=step;
+      distances[count++]=distance;
+      const age=tick-record.seen;
+      const crowd=age===0?(occupancy.get(tile)??0):0;
+      if (age<=24) for (const resource of RESOURCES) {
+        if (record[resource]<=0) continue;
+        const score=scores[resource]-distance*11-age+(agent.goal===tile?5:0)
+          - Math.min(120,12*crowd+14*Math.max(0,crowd-record[resource]+1));
+        if(score>=best.score) offer({kind:'move',reason:'known-resource',tile,resource,score},step);
       }
       // Prefer less visited targets. Nearby new paths beat revisiting worn paths unless a need dominates.
-      offer({ kind: 'move', reason: 'exploration', tile, resource: null,
-        score: 24 + Math.floor(agent.curiosity / 5) + Math.floor(scarcity / 2) + (plan === 'wander' ? 6 : 0) + (tenet === 'wander' ? 6 : 0) - 8 * distance - Math.min(32, 6 * record.visits)
-          - (record.seen === tick ? Math.min(25, (occupancy.get(tile) ?? 0) * 5) : 0) });
+      const score=explore-8*distance-Math.min(32,6*record.visits)-Math.min(25,crowd*5);
+      if(score>=best.score) offer({kind:'move',reason:'exploration',tile,resource:null,score},step);
     }
   }
   // A recent sign is visible from afar, so a curious adult may walk toward it and decide for themselves what it means.

@@ -36,15 +36,16 @@ async function advance(world: Simulation, ticks: number, record: boolean) {
 
 async function publish(world: Simulation, fresh = false, view: { state: WorldState; tick: number } | null = null, reset = false, feedback?: string) {
   const history=view?.state;
-  const frame=history ? {
+  const full=history ? {
     state:history, summary:summarize(history), map:{grid:history.grid},
     totals:{foodCap:totalStock(history.grid.foodCap),waterCap:totalStock(history.grid.waterCap)}
-  } : world.frame(fresh || reset);
-  const {state,summary,map,totals}=frame;
-  const digest = map.grid && (fresh || state.config.size!==MASSIVE)
-    ? await stateDigest({...state,grid:map.grid}) : '';
+  } : fresh || reset ? world.frame(true) : null;
+  const digest = full?.map.grid && (fresh || full.state.config.size!==MASSIVE)
+    ? await stateDigest({...full.state,grid:full.map.grid}) : '';
+  const {state,summary,map,totals}=full ?? world.displayFrame();
+  const people=full ? full.state.agents.map(({memory,goal,discoveries,...person})=>person) : state.agents;
   send({ type:'snapshot', summary, digest, seed:state.config.seed,
-    size: state.config.size, people: state.agents.map(({ memory, goal, discoveries, ...person }) => person), latest, milestones,
+    size: state.config.size, people, latest, milestones,
     map, foodCapacity:totals.foodCap, waterCapacity:totals.waterCap,
     villages:state.villages??[], shelters: state.shelters, businesses: state.businesses, governments: state.governments, religions: state.religions, signs: state.signs,
     chronicle: state.chronicle.slice(-400),

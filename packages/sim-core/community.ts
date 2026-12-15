@@ -34,8 +34,11 @@ export function socialOptions(state: State, agent: Agent, people: Buckets, sites
   const ownTenet = faith(agent);
   const plan = agent.plan !== null && agent.plan.until > tick ? agent.plan.kind : null;
   if (!agent.sick && Math.max(agent.hunger, agent.thirst) < 405 && agent.fatigue < 340) {
-    const nearby = cells.flatMap(cell => people.get(cell) ?? []);
-    for (const other of nearby) {
+    // Keep the original tile and resident order for tied sharing decisions.
+    let nearbyAdult=false;
+    for (const cell of cells) for (const other of people.get(cell) ?? []) {
+      if (other.id!==agent.id && !other.death && ageAt(other,tick)>=ADULT_AGE) nearbyAdult=true;
+      if (agent.water<2 && agent.food<2) continue;
       for (const resource of ['water', 'food'] as const) {
         const kinCare = law === 'provision' && other.home !== null && other.home === agent.home && other.sex !== agent.sex &&
           ageAt(other, tick) < ADULT_AGE && other[resource] === 0 && agent[resource] >= 2;
@@ -57,8 +60,7 @@ export function socialOptions(state: State, agent: Agent, people: Buckets, sites
       else if (!agent.wood && work !== undefined) {
         const source = cells.find(cell => state.grid.wood[cell] > 0);
         if (source !== undefined) options.push({ kind: 'move', reason: 'shelter', score: 56 + shelter, tile: source, resource: null });
-      } else if (mayStart && work === undefined && !cells.some(cell => sites.has(cell)) && state.grid.wood[tile] && nearby.some(other =>
-        other.id !== agent.id && ageAt(other, tick) >= ADULT_AGE && !other.death)) {
+      } else if (mayStart && work === undefined && !cells.some(cell => sites.has(cell)) && state.grid.wood[tile] && nearbyAdult) {
         options.push({ kind: agent.wood ? 'build' : 'collect-wood', reason: 'shelter', score: 61 + Math.floor(agent.thrift / 16), tile, resource: null });
       }
     }
