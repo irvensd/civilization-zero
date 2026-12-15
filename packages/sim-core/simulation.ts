@@ -1,7 +1,8 @@
+import { setTile, beginEdit, stocks, startStream, drain } from './changes.ts';
 import { ZONE, dormant, ecosystems, recovery } from './ecosystems.ts';
 import { collectMaterial, hasProject, projectJobs } from './projects.ts';
 import { activeAfter, growVillages, villageWork } from './villages.ts';
-import { directIntent, intervene, readCommand } from './authority.ts';
+import { brushArea, directIntent, intervene, readCommand } from './authority.ts';
 import type { GodCommand, Order } from './authority.ts';
 import { experience, socialDay } from './personality.ts';
 import { resolveConfig } from './config.ts';
@@ -42,7 +43,7 @@ export function summarize(state: State): Summary {
   const { grid, agents, tick, businesses, tallies } = state;
   const onLand = { food: 0, water: 0 }, carried = { food: 0, water: 0 }, stored = { food: 0, water: 0 };
   for (const resource of RESOURCES) {
-    onLand[resource] = totalStock(grid[resource]);
+    onLand[resource] = stocks(grid)?.[resource] ?? totalStock(grid[resource]);
     for (const agent of agents) carried[resource] += agent[resource];
     for (const shop of businesses) stored[resource] += shop.stock[resource];
   }
@@ -63,7 +64,7 @@ export function summarize(state: State): Summary {
     generation: agents.reduce((max, a) => Math.max(max, a.generation), 1), shelters: state.shelters.filter(s => s.completed !== null).length,
     businesses: businesses.filter(shop => shop.closed === null).length, businessesFounded: businesses.length,
     technologies: state.tech.length, governments: state.governments.length, religions: state.religions.length,
-    season: seasonAt(tick), game: totalStock(grid.game),
+    season: seasonAt(tick), game: stocks(grid)?.game ?? totalStock(grid.game),
     nextSign: (lastSign(state) ?? -DIVINE_COOLDOWN) + DIVINE_COOLDOWN,
     ...tallies, populationLimit: state.config.populationLimit, atCapacity: agents.length - deaths >= state.config.populationLimit, onLand, carried, stored };
 }
@@ -73,8 +74,11 @@ export function summarize(state: State): Summary {
 function copyState(state:State):State {
   if(state.config.size!==MASSIVE) return structuredClone(state);
   const {grid,...rest}=state;
-  const layers=Object.fromEntries(Object.entries(grid).map(([key,bytes])=>[key,bytes.slice()])) as State['grid'];
-  return {...structuredClone(rest),grid:layers};
+  return {...structuredClone(rest),grid:copyGrid(grid)};
+}
+
+function copyGrid(grid:State['grid']) {
+  return Object.fromEntries(Object.entries(grid).map(([key,bytes])=>[key,bytes.slice()])) as State['grid'];
 }
 
 export class Simulation {
@@ -86,7 +90,7 @@ export class Simulation {
   readonly #wood = new Set<number>();
   readonly #herds = new Set<number>();
   readonly #sites = new Map<number, Shelter>();
-  readonly #undo: State[] = [];
+  readonly #undo: Array<{ state: State; revert?:(visit:(tile:number)=>void)=>void }> = [];
   #failed = false;
   readonly #snapshots: State[] = [];
   readonly #snapshotEvery: number;
@@ -147,18 +151,24 @@ export class Simulation {
     this.#check();
     const before = this.#undo.pop();
     if (!before) throw new Error('Nothing to undo this hour.');
-    this.#restore(before);
+    this.#restore(before.state, before.revert);
   }
 
   intervene(input: GodCommand, reversible = false): WorldEvent[] {
     this.#check();
     const state = this.#state;
     const cmd = readCommand(input, state.config.size, state.agents.length + Number(input.type === 'create'));
-    const before = reversible && cmd.type !== 'order' ? this.snapshot() : null;
-    const events = this.#intervene(cmd);
+    const save = reversible && cmd.type !== 'order';
+    const edit = save ? beginEdit(state.grid) : undefined;
+    const before = !save ? null : edit
+      ? { ...structuredClone({...state,grid:undefined}), grid:state.grid }
+      : this.snapshot();
+    let events:WorldEvent[];
+    try { events = this.#intervene(cmd); }
+    finally { edit?.finish(); }
     if (before) {
       if (this.#undo.length >= (state.config.size===MASSIVE?3:8)) this.#undo.shift();
-      this.#undo.push(before);
+      this.#undo.push({state:before,revert:edit?.revert});
     }
     if (!reversible) this.#undo.length = 0;
     return events;
@@ -196,7 +206,9 @@ export class Simulation {
       return events;
     }
     const result = intervene(state, cmd, this.#living);
-    if (cmd.type === 'paint') this.#rebuildIndexes();
+    if (cmd.type === 'paint') {
+      for (const tile of brushArea(cmd.tiles,cmd.radius,state.config.size)) this.#indexTile(tile);
+    }
     if (cmd.type === 'create' || (cmd.type === 'person' && cmd.action === 'revive')) this.#living = state.agents.filter(a => !a.death);
     state.divine.push({ tick: state.tick, tile: result.tile, power: 'god', command: cmd });
     const events: WorldEvent[] = [{ kind: 'miracle', ...result, tick: state.tick, seq: state.nextEvent++ }];
@@ -226,7 +238,7 @@ export class Simulation {
       if (power === 'blight') {
         const removed = Math.min(command ? 14 : 2, grid[resource][cell]);
         if (!removed) continue;
-        grid[resource][cell] -= removed;
+        setTile(grid,resource,cell,grid[resource][cell] - removed);
         state.ledger.lost[resource] += removed;
         lost += removed;
         if (state.config.replenishment) this.#recharge[resource].add(cell);
@@ -238,9 +250,9 @@ export class Simulation {
         const target = command ? limit : Math.min(limit, cap + 2);
         const added = Math.min(command ? limit : 2, target - grid[resource][cell]);
         if (added <= 0) continue;
-        grid[resource][cell] += added;
-        if (resource === 'food') grid.foodCap[cell] = Math.max(cap, target);
-        else grid.waterCap[cell] = Math.max(cap, target);
+        setTile(grid,resource,cell,grid[resource][cell] + added);
+        if (resource === 'food') setTile(grid,'foodCap',cell,Math.max(cap,target));
+        else setTile(grid,'waterCap',cell,Math.max(cap,target));
         state.ledger.granted[resource] += added;
         gained += added;
         if (!state.config.replenishment) continue;
@@ -262,7 +274,7 @@ export class Simulation {
     const { grid } = this.#state;
     for (let tile = 0; tile < grid.soil.length; tile++) {
       if (!grid.soil[tile] || (tile + tick) % 7) continue;
-      grid.soil[tile]--;
+      setTile(grid,'soil',tile,grid.soil[tile]-1);
     }
   }
 
@@ -272,7 +284,7 @@ export class Simulation {
     for (const tile of [...this.#herds].sort((a, b) => a - b)) {
       const cap = gameCapacity(grid.terrain[tile]);
       if (grid.game[tile] >= cap) continue;
-      grid.game[tile]++;
+      setTile(grid,'game',tile,grid.game[tile]+1);
       ledger.game.regrown++;
     }
   }
@@ -285,8 +297,8 @@ export class Simulation {
       const to = neighbors(tile, config.size).filter(next => grid.terrain[next] && grid.game[next] < gameCapacity(grid.terrain[next]))
         .sort((a, b) => grid.game[a] - grid.game[b] || a - b)[0];
       if (to === undefined) continue;
-      grid.game[tile]--;
-      grid.game[to]++;
+      setTile(grid,'game',tile,grid.game[tile]-1);
+      setTile(grid,'game',to,grid.game[to]+1);
       this.#herds.add(to);
       if (!grid.game[tile]) this.#herds.delete(tile);
     }
@@ -322,6 +334,22 @@ export class Simulation {
   get tick(): number { this.#check(); return this.#state.tick; }
 
   snapshot(): State { this.#check(); return copyState(this.#state); }
+
+  /** One ordered consumer. Full snapshots remain independent for saves and history. */
+  frame(reset=false) {
+    this.#check();
+    const {grid,...metadata}=this.#state;
+    const full=reset || !stocks(grid);
+    if (full) startStream(grid);
+    return {
+      state: structuredClone(metadata),
+      summary: this.summary(),
+      totals: {...stocks(grid)!},
+      map: full ? {grid:copyGrid(grid)} : {patch:drain(grid)},
+    };
+  }
+
+  recentEvents() { return structuredClone(this.#state.chronicle); }
 
   inspect(id: number): Agent | null {
     this.#check();
@@ -372,7 +400,7 @@ export class Simulation {
         const coast = resource === 'water' && grid.terrain[tile] === LAND.coast;
         const period = Math.max(1, Math.ceil(base * localGrowth * (resource === 'food' ? 1 + grid.soil[tile] / 2 : coast ? 0.6 : 1) / 100));
         if ((tick + tile) % period !== 0) continue;
-        grid[resource][tile]++;
+        setTile(grid,resource,tile,grid[resource][tile]+1);
         ledger.regrown[resource]++;
         if (grid[resource][tile] === cap[tile]) this.#recharge[resource].delete(tile);
       }
@@ -383,7 +411,7 @@ export class Simulation {
       const days = grid.biome ? ecosystems[grid.biome[tile]].woodDays : 10;
       const period = days * HOURS_PER_DAY * (grid.terrain[tile] === LAND.forest ? 1 : 2);
       if ((tick + tile) % period !== 0) continue;
-      grid.wood[tile]++;
+      setTile(grid,'wood',tile,grid.wood[tile]+1);
       ledger.woodRegrown++;
       if (grid.wood[tile] === woodCapacity(grid.terrain[tile])) this.#wood.delete(tile);
     }
@@ -439,7 +467,7 @@ export class Simulation {
         const kind = grid.terrain[to];
         const base = kind === LAND.highland ? 7 : 3;
         if (!state.god?.needs) agent.fatigue = Math.min(MAX_DEBT, agent.fatigue + Math.max(1, base - grid.paths[to]) + (dormant(grid,to,season) ? 2 : 0));
-        if (grid.paths[to] < PATH_LIMIT) grid.paths[to]++;
+        if (grid.paths[to] < PATH_LIMIT) setTile(grid,'paths',to,grid.paths[to]+1);
         agent.tile = to;
       }
       agent.goal = applied && to !== choice.tile ? choice.tile : null;
@@ -460,13 +488,13 @@ export class Simulation {
         const fromGame = fromLand === 0 && resource === 'food' && room > 0 ? Math.min(take - Number(tools), grid.game[agent.tile], room) : 0;
         applied = fromLand > 0 || fromGame > 0;
         if (fromLand) {
-          grid[resource][agent.tile] -= fromLand;
+          setTile(grid,resource,agent.tile,grid[resource][agent.tile] - fromLand);
           agent[resource] += fromLand;
           if (config.replenishment) this.#recharge[resource].add(agent.tile);
-          if (resource === 'food' && (agent.tile + tick) % 4 === 0 && grid.soil[agent.tile] < SOIL_LIMIT) grid.soil[agent.tile]++;
+          if (resource === 'food' && (agent.tile + tick) % 4 === 0 && grid.soil[agent.tile] < SOIL_LIMIT) setTile(grid,'soil',agent.tile,grid.soil[agent.tile]+1);
           if (!grid[resource][agent.tile]) emit({ kind: 'resource-depleted', agent: agent.id, tile: agent.tile, resource });
         } else if (fromGame) {
-          grid.game[agent.tile] -= fromGame;
+          setTile(grid,'game',agent.tile,grid.game[agent.tile]-fromGame);
           agent.food += fromGame;
           ledger.hunted.food += fromGame;
           ledger.gameHunted += fromGame;
@@ -501,7 +529,7 @@ export class Simulation {
         applied = agent.wood === 0 && grid.wood[agent.tile] > 0;
         if (applied) {
           agent.wood++;
-          grid.wood[agent.tile]--;
+          setTile(grid,'wood',agent.tile,grid.wood[agent.tile]-1);
           if (grid.wood[agent.tile] < woodCapacity(grid.terrain[agent.tile])) this.#wood.add(agent.tile);
         }
       } else if (choice.kind === 'build') {
@@ -625,12 +653,22 @@ export class Simulation {
     this.#restore(rebuilt.#state);
   }
 
-  #restore(state: State): void {
+  #indexTile(tile:number) {
+    const {grid,config}=this.#state;
+    const sync=(index:Set<number>, active:boolean)=>active ? index.add(tile) : index.delete(tile);
+    sync(this.#wood,grid.wood[tile]<woodCapacity(grid.terrain[tile]));
+    sync(this.#herds,grid.game[tile]>0);
+    sync(this.#recharge.food,!!config.replenishment && grid.food[tile]<grid.foodCap[tile]);
+    sync(this.#recharge.water,!!config.replenishment && grid.water[tile]<grid.waterCap[tile]);
+  }
+
+  #restore(state: State, revert?:(visit:(tile:number)=>void)=>void): void {
     this.#state = state;
     this.#living = state.agents.filter(a => !a.death);
     this.#sites.clear();
     for (const site of state.shelters) this.#sites.set(site.tile, site);
-    this.#rebuildIndexes();
+    if (revert) revert(tile=>this.#indexTile(tile));
+    else this.#rebuildIndexes();
   }
 
   /** Ticks at which a full world state was kept for looking back, oldest first. */

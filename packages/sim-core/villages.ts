@@ -1,3 +1,4 @@
+import { setTile } from './changes.ts';
 import { PROJECT_COST, ZONE, dormant } from './ecosystems.ts';
 import { hasProject } from './projects.ts';
 import { ADULT_AGE, HOURS_PER_DAY, LAND, LOAD_LIMIT, PATH_LIMIT, SETTLEMENT_NAMES, ageAt, seasonAt, settlementName } from './model.ts';
@@ -43,7 +44,8 @@ function link(state:State, v:Village, tile:number) {
   for (let i=1; i<path.length; i++) {
     const a=path[i-1], b=path[i];
     v.roads.push([a,b]);
-    state.grid.paths[a]=state.grid.paths[b]=PATH_LIMIT;
+    setTile(state.grid,'paths',a,PATH_LIMIT);
+    setTile(state.grid,'paths',b,PATH_LIMIT);
   }
 }
 
@@ -171,11 +173,11 @@ export function growVillages(state:State,live:Agent[],tick:number,emit:Emit, rec
       const stored=Math.min(14-grid.food[t],yieldSize-pack);
       if (!pack && !stored) continue;
       worker.food+=pack;
-      grid.food[t]+=stored;
-      grid.foodCap[t]=Math.max(grid.foodCap[t],grid.food[t]);
+      setTile(grid,'food',t,grid.food[t]+stored);
+      setTile(grid,'foodCap',t,Math.max(grid.foodCap[t],grid.food[t]));
       if (grid.food[t]===grid.foodCap[t]) recharge.delete(t);
       ledger.regrown.food+=pack+stored;
-      grid.soil[t]=0;
+      setTile(grid,'soil',t,0);
       total+=pack+stored;
       assigned.add(worker.id);
       farm.growth=0;

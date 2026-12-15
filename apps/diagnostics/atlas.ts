@@ -189,7 +189,7 @@ export class Atlas {
     if (this.localZone!==zone) { this.localZone=zone; this.onClimateChange?.(); }
     const env=environment(world.seed,world.summary,this.effects?this.climate:{hour:12},zone);
     const natural=layer==='people' || layer==='lands';
-    if (world.terrain && world.terrain !== this.#terrain) {
+    if (world.terrain && world !== this.#world) {
       this.#terrain = world.terrain;
       if (world.fresh) { this.reset();this.camera.stop(); }
       let left=size, top=size, right=0, bottom=0;

@@ -1,3 +1,4 @@
+import { setTile } from './changes.ts';
 import { ADULT_AGE, HOURS_PER_DAY, ageAt } from './model.ts';
 import type { Agent, EventFact, Intent, State } from './model.ts';
 import type { Village } from './villages.ts';
@@ -41,7 +42,7 @@ export function collectMaterial(state:State, worker:Agent, tick:number, emit:(ev
   if (!biome || !deposit?.[tile] || ageAt(worker,tick)<ADULT_AGE) return false;
   const village = localVillage(state,tile,false);
   if (!village) return false;
-  deposit[tile]--;
+  setTile(state.grid,'deposit',tile,deposit[tile]-1);
   village.materials = (village.materials ?? 0) + 1;
   if (village.materials === PROJECT_COST) {
     emit({ kind:'project', tile:village.center, name:village.name, zone:biome[tile], agent:worker.id });

@@ -12,7 +12,8 @@ const write = (id:string,value:string) => { if(get(id).textContent!==value) get(
 export class ResourceGuide {
   #geo?:Geography;
   #world?:Snapshot;
-  #sites=new Map<number,number[]>();
+  #sites=new Map<number,Set<number>>();
+  #reserves=new Map<number,Uint32Array>();
   #buttons=new Map<number,HTMLButtonElement>();
   #region?:Landmass;
   #focus?:number;
@@ -74,6 +75,7 @@ export class ResourceGuide {
     }
     if (!geo || !world.biome || !world.deposit) {
       this.#sites.clear();
+      this.#reserves.clear();
       this.#geo=undefined;
       return;
     }
@@ -81,12 +83,28 @@ export class ResourceGuide {
     if (this.#geo!==geo) {
       this.#geo=geo;
       this.#sites.clear();
-      for (const id of geo.byId.keys()) this.#sites.set(id,[]);
+      this.#reserves.clear();
+      for (const id of geo.byId.keys()) {
+        this.#sites.set(id,new Set());
+        this.#reserves.set(id,new Uint32Array(zones.length+1));
+      }
       for(let t=0;t<world.deposit.length;t++) {
-        if(world.deposit[t]) this.#sites.get(geo.ids[t])?.push(t);
+        if(!world.deposit[t]) continue;
+        const id=geo.ids[t], totals=this.#reserves.get(id);
+        if(!totals) continue;
+        this.#sites.get(id)!.add(t);
+        totals[world.biome[t]]+=world.deposit[t];
       }
       const previous = this.#region?.tile;
       this.#region = (previous!==undefined && geo.byId.get(geo.ids[previous])) || this.#home(1) || geo.byId.values().next().value;
+    } else {
+      for(const [t,delta] of world.depositChanges) {
+        const id=geo.ids[t], totals=this.#reserves.get(id);
+        if(!totals) continue;
+        totals[world.biome[t]]+=delta;
+        if(world.deposit[t]) this.#sites.get(id)!.add(t);
+        else this.#sites.get(id)!.delete(t);
+      }
     }
     this.#render();
   }
@@ -117,8 +135,7 @@ export class ResourceGuide {
     write('guide-tree',eco.tree);
     write('guide-animal',eco.animal);
     write('guide-material',eco.material);
-    let amount=0;
-    for(const t of this.#sites.get(region.id)??[]) if(world.biome[t]===z) amount+=world.deposit[t];
+    const amount=this.#reserves.get(region.id)?.[z]??0;
     write('guide-stock',amount.toLocaleString('en-US')+' units left');
     (get('find-material') as HTMLButtonElement).disabled=!amount;
     write('guide-project',PROJECT_COST+' units · '+eco.project);

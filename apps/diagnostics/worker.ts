@@ -9,14 +9,8 @@ let latest: WorldEvent[] = [], milestones: WorldEvent[] = [];
 const isMilestone = (event: WorldEvent) => event.kind !== 'resource-discovered' && event.kind !== 'resource-depleted';
 let busy = false;
 const send = (message: Reply) => {
-  if(message.type!=='snapshot' || message.size!==MASSIVE) return postMessage(message);
-  // These are detached snapshot copies. The simulation retains its own grid.
-  const fields=[message.food.stock,message.food.capacity,message.water.stock,message.water.capacity,
-    message.wood,message.claims];
-  if (message.biome) fields.push(message.biome);
-  if (message.deposit) fields.push(message.deposit);
-  if (message.wildlife) fields.push(message.wildlife);
-  if(message.terrain && message.elevation) fields.push(message.terrain,message.elevation);
+  if(message.type!=='snapshot') return postMessage(message);
+  const fields=Object.values(message.map.grid ?? message.map.patch);
   postMessage(message,{transfer:fields.map(a=>a.buffer as ArrayBuffer)});
 };
 
@@ -40,30 +34,26 @@ async function advance(world: Simulation, ticks: number, record: boolean) {
   }
 }
 
-const sparse = (values: Uint8Array, min: number) => {
-  const list: [number, number][] = [];
-  for (let tile = 0; tile < values.length; tile++) if (values[tile] >= min) list.push([tile, values[tile]]);
-  return list;
-};
-
-async function publish(world: Simulation, fresh = false, view: { state: WorldState; tick: number } | null = null, terrainChanged = false, feedback?: string) {
-  const state = view?.state ?? world.snapshot();
-  const summary = summarize(state);
-  send({ type: 'snapshot', summary, digest: state.config.size===MASSIVE && !fresh ? '' : await stateDigest(state), seed: state.config.seed,
+async function publish(world: Simulation, fresh = false, view: { state: WorldState; tick: number } | null = null, reset = false, feedback?: string) {
+  const history=view?.state;
+  const frame=history ? {
+    state:history, summary:summarize(history), map:{grid:history.grid},
+    totals:{foodCap:totalStock(history.grid.foodCap),waterCap:totalStock(history.grid.waterCap)}
+  } : world.frame(fresh || reset);
+  const {state,summary,map,totals}=frame;
+  const digest = map.grid && (fresh || state.config.size!==MASSIVE)
+    ? await stateDigest({...state,grid:map.grid}) : '';
+  send({ type:'snapshot', summary, digest, seed:state.config.seed,
     size: state.config.size, people: state.agents.map(({ memory, goal, discoveries, ...person }) => person), latest, milestones,
-    food: { totalCapacity:totalStock(state.grid.foodCap), stock: state.grid.food, capacity: state.grid.foodCap }, water: { totalCapacity:totalStock(state.grid.waterCap), stock: state.grid.water, capacity: state.grid.waterCap },
-    biome:state.grid.biome, deposit:state.grid.deposit,
-    villages:state.villages??[], wood: state.grid.wood, claims: state.grid.claims, shelters: state.shelters, businesses: state.businesses, governments: state.governments, religions: state.religions, signs: state.signs,
-    chronicle: state.chronicle.slice(-400), paths: sparse(state.grid.paths, 1), soil: sparse(state.grid.soil, 2), game: state.grid.biome ? [] : sparse(state.grid.game,3),
-    // Transfer the layer directly. Each camera only needs a few hundred visible cells.
-    wildlife: state.grid.biome ? state.grid.game : undefined,
+    map, foodCapacity:totals.foodCap, waterCapacity:totals.waterCap,
+    villages:state.villages??[], shelters: state.shelters, businesses: state.businesses, governments: state.governments, religions: state.religions, signs: state.signs,
+    chronicle: state.chronicle.slice(-400),
     fresh, god: state.god, canUndo: world.canUndo, feedback,
     divine: state.divine.slice(-8).flatMap((act): WorldState['divine'] => {
       if (act.power !== 'god') return [act];
       return act.command.type === 'sign' ? [{ tick: act.tick, tile: act.tile, power: act.command.power }] : [];
     }),
-    history: world.history(), viewing: view ? view.tick : null, liveTick: world.tick,
-    ...(fresh || terrainChanged || view ? { terrain: state.grid.terrain, elevation: state.grid.elevation } : {}) });
+    history: world.history(), viewing: view ? view.tick : null, liveTick: world.tick });
 }
 
 self.onmessage = async (message: MessageEvent<Request>) => {
@@ -106,13 +96,13 @@ self.onmessage = async (message: MessageEvent<Request>) => {
             : 'No stock here or your pack is full.';
         }
       }
-      await publish(sim, false, null, action.type === 'paint' && !['spring','orchard','herd'].includes(action.brush), feedback);
+      await publish(sim, false, null, false, feedback);
     } else if (request.command === 'undo' && sim) {
       sim.undo();
-      const log = sim.snapshot().chronicle;
+      const log = sim.recentEvents();
       latest = log.slice(-30);
       milestones = log.filter(isMilestone).slice(-120);
-      await publish(sim, false, null, true, 'Last intervention undone');
+      await publish(sim, false, null, false, 'Last intervention undone');
     } else if (request.command === 'verify' && sim) {
       const saved = sim.snapshot();
       if (saved.tick > 25_000) throw new Error('Preview replay is limited to 25,000 ticks; use the CLI for longer runs.');

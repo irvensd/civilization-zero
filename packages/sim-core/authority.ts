@@ -1,3 +1,4 @@
+import { setTile } from './changes.ts';
 import { nearestZone } from './ecosystems.ts';
 import { landIndex } from './geography.ts';
 import { plantField, repairLand } from './villages.ts';
@@ -86,12 +87,13 @@ function paint(state: State, cmd: Extract<GodCommand, {type: 'paint'}>): string 
     const setStock = (key: 'food' | 'water', amount: number) => {
       const delta = amount - grid[key][t];
       ledger[delta < 0 ? 'lost' : 'granted'][key] += Math.abs(delta);
-      grid[key][t] = grid[key === 'food' ? 'foodCap' : 'waterCap'][t] = amount;
+      setTile(grid,key,t,amount);
+      setTile(grid,key==='food'?'foodCap':'waterCap',t,amount);
     };
     const setGame = (amount: number) => {
       const delta = amount - grid.game[t];
       ledger.game[delta < 0 ? 'lost' : 'regrown'] += Math.abs(delta);
-      grid.game[t] = amount;
+      setTile(grid,'game',t,amount);
     };
     if (brush === 'spring') setStock('water', 19);
     else if (brush === 'orchard') setStock('food', 14);
@@ -100,15 +102,15 @@ function paint(state: State, cmd: Extract<GodCommand, {type: 'paint'}>): string 
       if (old === terrain) continue;
       // The timber ledger uses current biome capacity as the baseline. Account for previously harvested units.
       ledger.woodRegrown += woodCapacity(old) - grid.wood[t];
-      grid.wood[t] = woodCapacity(terrain);
-      grid.terrain[t] = terrain;
+      setTile(grid,'wood',t,woodCapacity(terrain));
+      setTile(grid,'terrain',t,terrain);
       if (grid.biome && grid.deposit) {
-        if (!terrain) { grid.biome[t] = 0; grid.deposit[t] = 0; }
-        else if (!old) grid.biome[t] = nearestZone(t);
+        if (!terrain) { setTile(grid,'biome',t,0); setTile(grid,'deposit',t,0); }
+        else if (!old) setTile(grid,'biome',t,nearestZone(t));
       }
-      grid.elevation[t] = [30, 68, 94, 112, 153][terrain] + mix32(t ^ state.config.seed) % (terrain === LAND.highland ? 52 : 13);
-      grid.soil[t] = 0;
-      if (!terrain) grid.paths[t] = grid.claims[t] = 0;
+      setTile(grid,'elevation',t,[30, 68, 94, 112, 153][terrain] + mix32(t ^ state.config.seed) % (terrain === LAND.highland ? 52 : 13));
+      setTile(grid,'soil',t,0);
+      if (!terrain) { setTile(grid,'paths',t,0); setTile(grid,'claims',t,0); }
       setStock('food', [0, 3, 8, 6, 2][terrain]);
       setStock('water', terrain === LAND.coast ? 9 : terrain ? grid.waterCap[t] : 0);
       setGame(Math.min(gameCapacity(terrain), grid.game[t]));

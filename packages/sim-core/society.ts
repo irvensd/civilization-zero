@@ -1,3 +1,4 @@
+import { setTile } from './changes.ts';
 import { ADULT_AGE, CLAIM_RADIUS, GOVERNMENT_LIMIT, GOVERNMENT_MIN_RESIDENTS, HOURS_PER_DAY, MAX_HEALTH, SETTLEMENT_NAMES, TECHS, ageAt, settlementName } from './model.ts';
 import type { Agent, EventFact, Law, Shelter, State } from './model.ts';
 import { bucket } from './community.ts';
@@ -38,7 +39,7 @@ export function formGovernments(state: State, live: Agent[], sites: ReadonlyMap<
     for (let depth = 0; depth < CLAIM_RADIUS; depth++) for (const cell of [...claim]) {
       for (const next of neighbors(cell, state.config.size)) if (state.grid.terrain[next]) claim.add(next);
     }
-    for (const cell of claim) if (!state.grid.claims[cell]) state.grid.claims[cell] = state.governments.length;
+    for (const cell of claim) if (!state.grid.claims[cell]) setTile(state.grid,'claims',cell,state.governments.length);
     emit({ kind: 'government-formed', agent: leader.id, tile: site.tile, law });
     if (state.governments.length >= GOVERNMENT_LIMIT) return;
   }

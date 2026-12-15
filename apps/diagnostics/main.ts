@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import { ecosystems } from '../../packages/sim-core/ecosystems.ts';
+import { MapCache } from './map-cache.ts';
 import { villageAt } from './settlements.ts';
 import { villagePanel } from './village-panel.ts';
 import { stage } from '../../packages/sim-core/villages.ts';
@@ -584,6 +585,7 @@ function update(snapshot: Snapshot) {
   redraw(); renderPerson(); renderPeople(); renderStory(); renderTrends(); renderNews(Boolean(snapshot.terrain));
 }
 
+const mapCache=new MapCache();
 worker.onmessage = ({ data }: MessageEvent<Reply>) => {
   busy = false;
   if (data.type === 'error') {
@@ -607,7 +609,7 @@ worker.onmessage = ({ data }: MessageEvent<Reply>) => {
     } else void storeWorld(data);
     return;
   }
-  update(data);
+  update(mapCache.apply(data));
   if (queued) { const command = queued; queued = null; request(command); return; }
   if (data.feedback) { report(data.feedback); pendingSign=null; lastSign=data.latest.at(-1)?.seq ?? 0; controls(); return; }
   if (!data.summary.living) { stop('Everyone has died. Create a person or choose someone to revive.'); return; }
