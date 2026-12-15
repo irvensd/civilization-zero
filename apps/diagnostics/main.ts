@@ -152,6 +152,10 @@ function redraw() {
   dirty=true;
   scheduleFrame();
 }
+function mapText(id:string,value:string) {
+  const node=get(id);
+  if(node.textContent!==value) node.textContent=value;
+}
 function renderMap() {
   if (!world) return;
   get('social-controls').hidden = layer !== 'bonds';
@@ -164,7 +168,9 @@ function renderMap() {
   }
   atlas.draw(world, layer, following, place, trails, zoom);
   atlas.planet.highlight(following!==null ? world.people[following-1]?.tile??null : place);
-  get('camera').lastChild!.textContent = zoom === 'whole' ? 'Meet people' : 'World view';
+  const caption=zoom==='whole'?'Meet people':'World view';
+  const label=get('camera').lastChild!;
+  if(label.textContent!==caption) label.textContent=caption;
   get('show-names').hidden = !atlas.showingPeople;
   get('return-focus').hidden=!atlas.detached && zoom!=='whole';
   get('locate').hidden = zoom === 'whole';
@@ -173,10 +179,10 @@ function renderMap() {
   get<HTMLButtonElement>('zoom-in').disabled = zoom === 'street';
   get<HTMLButtonElement>('zoom-out').disabled = zoom === 'whole';
   get('inspect').hidden = following === null && place === null;
-  get('marker').textContent = following !== null ? named(following) : (place===null ? undefined : villageAt(world,place)?.name) ?? 'Land';
+  mapText('marker',following !== null ? named(following) : (place===null ? undefined : villageAt(world,place)?.name) ?? 'Land');
   const tile = (following === null ? undefined : world.people[following - 1]?.tile) ?? place;
-  get('tile-info').textContent = tile === null ? 'Tap land to explore' : atlas.describe(tile, world);
-  get('map-legend').textContent = legends[layer];
+  mapText('tile-info',tile === null ? 'Tap land to explore' : atlas.describe(tile, world));
+  mapText('map-legend',legends[layer]);
 }
 let frame = 0, lastFrame = 0;
 function scheduleFrame() {
@@ -190,7 +196,7 @@ function scheduleFrame() {
       dirty=false;
       renderMap();
       lastFrame=now;
-    } else if(atlas.camera.moving || now-lastFrame>=30) {
+    } else if(atlas.camera.moving || atlas.tracking || now-lastFrame>=30) {
       lastFrame=now;
       if(atlas.camera.moving || atlas.tracking) {
         atlas.draw(world,layer,following,place,trails,zoom);

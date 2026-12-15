@@ -9,7 +9,7 @@ import { atmosphere, lightMap, showers } from './atmosphere.ts';
 import { environment } from './landscape.ts';
 import type { Preview } from './landscape.ts';
 import { Crowd } from './humans.ts';
-import { ground } from './ground.ts';
+import { TerrainChunks } from './terrain-chunks.ts';
 import { neighbors } from '../../packages/sim-core/spatial.ts';
 import { bondColor } from './relationships.ts';
 import { landscape } from './terrain.ts';
@@ -44,6 +44,7 @@ export function walkingRoute(land: Uint8Array, size: number, from: number, to: n
 }
 
 export class Atlas {
+  readonly #chunks=new TerrainChunks();
   readonly #land = document.createElement('canvas');
   readonly #ground = document.createElement('canvas');
   readonly #ctx: CanvasRenderingContext2D;
@@ -85,6 +86,7 @@ export class Atlas {
   #world?:Snapshot;
   #landMini=document.createElement('canvas');
   #miniDirty=true;
+  #miniView?:string;
   #bounds = [0,0,0,0];
 
   route: number[] = [];
@@ -155,6 +157,11 @@ export class Atlas {
   locator(canvas: HTMLCanvasElement) {
     if (!this.#visible) return;
     const ctx = canvas.getContext('2d')!;
+    const focus=this.#subject;
+    const tile=focus?this.#world?.people[focus-1]?.tile:undefined;
+    const view=[this.#left,this.#top,this.#visible,this.canvas.width,this.canvas.height,canvas.width,canvas.height,tile].join(',');
+    if(!this.#miniDirty && this.#miniView===view) return;
+    this.#miniView=view;
     const k = canvas.width / this.#size;
     ctx.clearRect(0,0,canvas.width,canvas.height);
     if(this.#miniDirty || this.#landMini.width!==canvas.width || this.#landMini.height!==canvas.height) {
@@ -171,11 +178,8 @@ export class Atlas {
     ctx.rect(0,0,canvas.width,canvas.height);
     ctx.fillStyle = '#03132569';
     ctx.fill('evenodd');
-    const focus=this.#subject;
-    if(focus && this.#world) {
-      const a=this.#world.people[focus-1];
-      if(!a) return;
-      ctx.beginPath();ctx.arc((a.tile%this.#size+.5)*k,(Math.floor(a.tile/this.#size)+.5)*k,5,0,2*Math.PI);
+    if(tile!==undefined) {
+      ctx.beginPath();ctx.arc((tile%this.#size+.5)*k,(Math.floor(tile/this.#size)+.5)*k,5,0,2*Math.PI);
       ctx.fillStyle='#ffc758';ctx.fill();ctx.strokeStyle='#472605';ctx.lineWidth=2;ctx.stroke();
     }
   }
@@ -193,12 +197,12 @@ export class Atlas {
       this.#terrain = world.terrain;
       if (world.fresh) { this.reset();this.camera.stop(); }
       let left=size, top=size, right=0, bottom=0;
-      for (let i=0;i<world.terrain.length;i++) {
+      if(size!==MASSIVE) for (let i=0;i<world.terrain.length;i++) {
         if (!world.terrain[i]) continue;
         const x=i%size, y=Math.floor(i/size);
         left=Math.min(left,x);right=Math.max(right,x+1);top=Math.min(top,y);bottom=Math.max(bottom,y+1);
       }
-      this.#bounds = [left,top,right,bottom];
+      this.#bounds = size===MASSIVE?[0,0,size,size]:[left,top,right,bottom];
       this.#elevation = world.elevation;
       this.#season = '';
     }
@@ -266,7 +270,14 @@ export class Atlas {
     ctx.clearRect(0,0,width,height);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'medium';
-    ctx.drawImage(show && unit>=18*ratio ? this.#ground : this.#land, -this.#left*unit, -this.#top*unit, size*unit, size*unit);
+    const detailed=show && unit>=18*ratio;
+    const surface=detailed?this.#ground:this.#land;
+    const texel=surface.width/size;
+    // Include one neighboring tile for bilinear filtering at the viewport edges.
+    const sx=Math.max(0,x0-1),sy=Math.max(0,y0-1);
+    const sw=Math.min(size,x1+1)-sx,sh=Math.min(size,y1+1)-sy;
+    if(sw>0 && sh>0) ctx.drawImage(surface,sx*texel,sy*texel,sw*texel,sh*texel,
+      (sx-this.#left)*unit,(sy-this.#top)*unit,sw*unit,sh*unit);
     const at = (tile: number) => [(tile % size - this.#left + .5) * unit, (Math.floor(tile / size) - this.#top + .5) * unit] as const;
     if (this.editing) {
       ctx.save();
@@ -300,17 +311,20 @@ export class Atlas {
     }
     for (const act of world.divine) {
       const [x, y] = at(act.tile);
+      const margin=12+unit/2;
+      if(x < -margin || y < -margin || x > width+margin || y > height+margin) continue;
       const color = act.power === 'rain' ? '#6fd6ff' : act.power === 'bounty' ? '#ffe08a' : act.power === 'blight' ? '#ff8a6f' : '#ffe9a8';
       ctx.strokeStyle = color; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(x, y, 7 + (unit > 6 ? unit / 2 : 4), 0, Math.PI * 2); ctx.stroke();
     }
     for (const sign of world.signs.slice(-24)) {
       const [x, y] = at(sign.tile);
+      if(x < -6 || y < -6 || x > width+6 || y > height+6) continue;
       ctx.strokeStyle = '#ffe9a8'; ctx.lineWidth = 1.6;
       ctx.beginPath(); ctx.moveTo(x - 4, y - 4); ctx.lineTo(x + 4, y + 4); ctx.moveTo(x + 4, y - 4); ctx.lineTo(x - 4, y + 4); ctx.stroke();
     }
     for (const [tile] of world.soil) {
-      if (tile < y0 * size || tile >= y1 * size) continue;
+      if (tile < y0 * size || tile >= y1 * size || tile%size<x0 || tile%size>=x1) continue;
       const [x, y] = at(tile);
       ctx.fillStyle = '#9a7b4226'; ctx.fillRect(x - unit / 2, y - unit / 2, unit, unit);
     }
@@ -330,14 +344,19 @@ export class Atlas {
         }
       } else ctx.fillRect(x - spread / 2, y - spread / 2, spread, spread);
     }
-    if (show && unit>=18*ratio && this.#terrain) {
+    if (detailed && this.#terrain) {
+      // Reuse detailed zoom levels throughout wheel and pinch motion.
+      const levels=this.#steps.filter(step=>step>=18 && step<=view.scale+1e-6);
+      const resolution=(levels.at(-1)??18)*ratio;
+      this.#chunks.draw(ctx,world,this.#terrain,built,env,this.#left,this.#top,unit,resolution);
       for(let y=y0;y<Math.min(size,y1+1);y++) for(let x=x0;x<x1;x++) {
         const tile=y*size+x;
         if(built.has(tile)) continue;
         if(this.#terrain[tile]) {
-          const [x,y]=at(tile);
-          ground(ctx,world,this.#terrain,tile,x,y,unit,env);
-          if(world.wildlife?.[tile] && world.biome) wildlife(ctx,world.biome[tile],x-unit*.18,y+unit*.07,unit*.86,tile);
+          if(world.wildlife?.[tile] && world.biome) {
+            const [x,y]=at(tile);
+            wildlife(ctx,world.biome[tile],x-unit*.18,y+unit*.07,unit*.86,tile);
+          }
         }
         // Classic maps blend the beach into the first ocean cell.
         else if(size===MASSIVE || !neighbors(tile,size).some(n=>this.#terrain![n])) water.push([...at(tile),tile]);
@@ -366,12 +385,14 @@ export class Atlas {
     if (!show && !planetary) for (const path of trails.values()) {
       for (const [index, tile] of path.entries()) {
         const [x, y] = at(tile);
+        if(x < -2 || y < -2 || x > width+2 || y > height+2) continue;
         circle(x, y, 1.3, index === path.length - 1 ? '#ffc67a44' : '#ffc67a1e');
       }
     }
     if (!show && !(planetary && layer==='people' && !this.scenic)) for (const person of world.people) {
       if (person.death) continue;
       const [x, y] = at(person.tile);
+      if(x < -7 || y < -7 || x > width+7 || y > height+7) continue;
       const fill = layer === 'generations' ? generationColors[(person.generation - 1) % generationColors.length] : layer === 'faiths'
         ? (person.religion === null ? '#8f9a92' : faithColors[(person.religion - 1) % faithColors.length])
         : person.sick ? '#c9f27f' : layer === 'people' ? '#ffda73' : '#fff0d2';
