@@ -98,6 +98,28 @@ npm run dev
 
 `run --load` continues for the requested number of *additional* ticks. `replay --load` re-executes from the initial seed, re-applies the logged interventions at the ticks they happened, and compares the resulting canonical SHA-256 state digest at the saved tick. `--events` writes ordered JSON Lines before the final manifest; no past events are reconstructed when merely continuing. See `node apps/cli/main.mjs --help` for terrain and scarcity knobs, including `--replenishment 0` for no stock regeneration. Saves are portable checksummed files, not signatures or full event archives. An original seed is reproducible only with the same resolved config and rules/generator/PRNG versions.
 
+## Massive stress tests
+
+[Read the Phase 6A.2.5E results](docs/massive-stress.md) for timings, memory use and population guidance.
+
+Run `npm run stress` with Node 22.18 or newer. It starts three seed-42 worlds with 100, 512 and 1,024 people. Extra people spawn in the founding camps to exercise crowded areas. The largest scenario overrides the population limit only in its test world. Standard games still start at 100 and cap at 512.
+
+For each world, the benchmark advances 800 hours with one live update per hour. It checks the final state against commit `ed6332b`, validates a save and reload, checks the three retained rewind points, then replays the last 200 hours and checks the state again. A mismatch fails the run. Review the reference digests when deliberately changing game rules.
+
+- `npm run stress -- 512 --profile` runs one population and includes the busiest functions by CPU sample count.
+- Each JSON record gives the median, 95th percentile and maximum time in milliseconds for ordinary steps and display preparation. Checkpoint steps are reported separately in chronological order. Patch sizes count only changed grid bytes.
+- Memory samples follow garbage collection every 200 hours. Array buffers include map storage. RSS includes the full Node process and may retain allocations from earlier runs. Run one population per process when comparing memory.
+
+For a browser check, install Chrome and the development dependencies, then run the following commands from the repository root.
+
+```sh
+npm run stress -- --fixtures
+npm run standalone
+npm run stress:browser
+```
+
+The first command writes three tick-100 saves named `stress-<population>.cz0.json` and refuses to overwrite existing files. Keep the fixtures to repeat the browser check. The last command opens the offline game in headless Chrome, loads each save, and plays at 8× for five seconds each in world and street views. It checks for stalled playback, skipped ticks and page errors. Reply times measure the round trip to the simulation worker. They exclude painting. Use the same machine and close competing workloads before comparing timings.
+
 ## Verification
 
 ```sh
@@ -116,4 +138,4 @@ The baseline gate is at least 60 founders alive at tick 720 per fixed seed. It i
 - `apps/cli`: headless generation, batch execution, JSON Lines and replay.
 - `apps/diagnostics`: a small Worker-backed browser view using the same engine.
 
-People are born women or men. They form households by consent, can take more than one partner if everyone agrees, build shelters, rescue their children with supplies, open and inherit stalls, fall ill, fight over supplies, discover toolmaking, medicine and fire, choose leaders, hold or invent faiths, split over a sign, and die of deprivation, wounds, illness, or old age. Each adult also writes a daily plan that nudges what they already want to do. The year turns through four seasons, the land regrows and tires, paths wear where people walk, settlements claim their surroundings, and wild herds wander and can be hunted. Births, discoveries, faiths and governments depend on local conditions and are not guaranteed. The headless test scenarios still use the classic island sizes. Deaths free population slots. IDs and ancestry persist in the archive. Stone, predators and fishing are not modelled yet. States beyond settlement leaders and AI narratives remain future work.
+People are born women or men. They form households by consent, can take more than one partner if everyone agrees, build shelters, rescue their children with supplies, open and inherit stalls, fall ill, fight over supplies, discover toolmaking, medicine and fire, choose leaders, hold or invent faiths, split over a sign, and die of deprivation, wounds, illness, or old age. Each adult also writes a daily plan that nudges what they already want to do. The year turns through four seasons, the land regrows and tires, paths wear where people walk, settlements claim their surroundings, and wild herds wander and can be hunted. Births, discoveries, faiths and governments depend on local conditions and are not guaranteed. The calibration scenarios use classic island sizes. The stress suite uses Massive. Deaths free population slots. IDs and ancestry persist in the archive. Stone, predators and fishing are not modelled yet. States beyond settlement leaders and AI narratives remain future work.

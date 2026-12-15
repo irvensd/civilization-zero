@@ -1,4 +1,4 @@
-import { setTile, beginEdit, stocks, startStream, drain } from './changes.ts';
+import { captureGrid, setTile, beginEdit, stocks, startStream, drain } from './changes.ts';
 import { ZONE, dormant, ecosystems, recovery } from './ecosystems.ts';
 import { collectMaterial, hasProject, projectJobs } from './projects.ts';
 import { activeAfter, growVillages, villageWork } from './villages.ts';
@@ -73,8 +73,24 @@ export function summarize(state: State): Summary {
 // allocate an additional serialized copy of the entire planet.
 function copyState(state:State):State {
   if(state.config.size!==MASSIVE) return structuredClone(state);
-  const {grid,...rest}=state;
-  return {...structuredClone(rest),grid:copyGrid(grid)};
+  return {...copyDetails(state),grid:copyGrid(state.grid)};
+}
+
+function copyDetails({grid,agents,...rest}:State) {
+  return {...structuredClone(rest),agents:agents.map(a=>({
+    ...displayPerson(a),goal:a.goal,discoveries:a.discoveries,
+    memory:a.memory.map(record=>({...record}))
+  }))};
+}
+
+function checkpoint(state:State) {
+  const tick=state.tick;
+  if(state.config.size!==MASSIVE) {
+    const saved=copyState(state);
+    return {tick,restore:()=>copyState(saved)};
+  }
+  const details=copyDetails(state), restoreGrid=captureGrid(state.grid);
+  return {tick,restore:()=>({...structuredClone(details),grid:restoreGrid()})};
 }
 
 function copyGrid(grid:State['grid']) {
@@ -103,7 +119,7 @@ export class Simulation {
   readonly #sites = new Map<number, Shelter>();
   readonly #undo: Array<{ state: State; revert?:(visit:(tile:number)=>void)=>void }> = [];
   #failed = false;
-  readonly #snapshots: State[] = [];
+  readonly #snapshots: ReturnType<typeof checkpoint>[] = [];
   readonly #snapshotEvery: number;
 
   private constructor(state: State) {
@@ -162,7 +178,7 @@ export class Simulation {
     const save = reversible && cmd.type !== 'order';
     const edit = save ? beginEdit(state.grid) : undefined;
     const before = !save ? null : edit
-      ? { ...structuredClone({...state,grid:undefined}), grid:state.grid }
+      ? { ...copyDetails(state), grid:state.grid }
       : this.snapshot();
     let events:WorldEvent[];
     try { events = this.#intervene(cmd); }
@@ -608,10 +624,10 @@ export class Simulation {
     for (let i = beforeBirths; i < agents.length; i++) this.#living.push(agents[i]);
     state.tick = tick;
     this.#record(events);
-    // Bound rewind memory on the 44 MiB map, keeping the most recent checkpoints.
+    // Keep the three most recent Massive checkpoints.
     if(config.size===MASSIVE && tick%this.#snapshotEvery===0 && this.#snapshots.length>=3) this.#snapshots.shift();
     if (tick % this.#snapshotEvery === 0 && this.#snapshots.length < (state.config.size === 128 ? 40 : state.config.size === 256 ? 30 : 20)) {
-      this.#snapshots.push(copyState(state));
+      this.#snapshots.push(checkpoint(state));
     }
     return events;
   }
@@ -654,9 +670,10 @@ export class Simulation {
       else break;
     }
     if (baseIndex < 0) return null;
-    const copy = new Simulation(copyState(this.#snapshots[baseIndex]));
+    const copy = new Simulation(this.#snapshots[baseIndex].restore());
     copy.#replayUntil(this.#state, tick);
-    return copyState(copy.#state);
+    // The temporary simulation owns the restored buffers exclusively.
+    return copy.#state;
   }
 
   /** Restore the live world to an earlier snapshot and replay forward to exactly `tick`. */
@@ -676,7 +693,7 @@ export class Simulation {
     // Discard snapshots newer than the target; they would no longer apply.
     this.#snapshots.splice(baseIndex + 1);
     // Rebuild the engine from the snapshot, then step forward tick by tick.
-    const rebuilt = new Simulation(copyState(this.#snapshots[baseIndex]));
+    const rebuilt = new Simulation(this.#snapshots[baseIndex].restore());
     rebuilt.#replayUntil(this.#state, tick);
     this.#undo.length = 0;
     this.#restore(rebuilt.#state);

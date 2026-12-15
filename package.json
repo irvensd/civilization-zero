@@ -10,6 +10,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "calibrate": "node bench/calibrate.mjs",
     "bench": "node bench/throughput.mjs",
+    "stress:browser": "node bench/playback.mjs",
+    "stress": "node --expose-gc bench/stress.mjs",
     "soak": "node bench/soak.mjs",
     "dev": "vite",
     "standalone": "node scripts/standalone.mjs",
@@ -20,6 +22,7 @@
     "@fontsource-variable/cinzel": "5.3.1",
     "@fontsource-variable/dm-sans": "5.3.1",
     "lucide": "1.91.0",
+    "playwright-core": "1.56.1",
     "typescript": "5.9.3",
     "vite": "7.3.5"
   }

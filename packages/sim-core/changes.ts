@@ -7,6 +7,37 @@ interface Stream { totals:Stocks; pending:Journal; undo?:Journal }
 // Derived state lives outside checkpoints and never affects simulation decisions.
 const streams = new WeakMap<Grid,Stream>();
 
+// Checkpoints share immutable 16 KiB pages. A write invalidates only the
+// corresponding page in the live grid's cache, never a retained checkpoint.
+const pageSize=16*1024;
+type Pages=Partial<Record<keyof Grid,(Uint8Array|undefined)[]>>;
+const pages=new WeakMap<Grid,Pages>();
+
+export function captureGrid(grid:Grid) {
+  let cache=pages.get(grid);
+  if(!cache) pages.set(grid,cache={});
+  const saved=new Map<keyof Grid,Uint8Array[]>();
+  for(const key of Object.keys(grid) as (keyof Grid)[]) {
+    const layer=grid[key]!;
+    const blocks=cache[key]??=[];
+    const snapshot:Uint8Array[]=[];
+    for(let start=0,index=0;start<layer.length;start+=pageSize,index++) {
+      snapshot.push(blocks[index]??=layer.slice(start,start+pageSize));
+    }
+    saved.set(key,snapshot);
+  }
+  const length=grid.terrain.length;
+  return function restoreGrid():Grid {
+    const copy={} as Grid;
+    for(const [key,blocks] of saved) {
+      const layer=new Uint8Array(length);
+      for(let i=0;i<blocks.length;i++) layer.set(blocks[i],i*pageSize);
+      copy[key]=layer;
+    }
+    return copy;
+  };
+}
+
 export function startStream(grid:Grid) {
   const totals:Stocks = {food:0,water:0,foodCap:0,waterCap:0,game:0};
   for (const key of Object.keys(totals) as (keyof Stocks)[]) {
@@ -29,6 +60,8 @@ export function setTile(grid:Grid,key:keyof Grid,tile:number,value:number) {
   const layer=grid[key]!, old=layer[tile];
   if (value===old) return;
   layer[tile]=value;
+  const blocks=pages.get(grid)?.[key];
+  if(blocks) blocks[Math.floor(tile/pageSize)]=undefined;
   const stream=streams.get(grid);
   if (!stream) return;
   if (key in stream.totals) stream.totals[key as keyof Stocks]+=layer[tile]-old;
