@@ -146,7 +146,8 @@
               <button data-order="forage">Forage</button><button data-order="fetch">Fetch water</button>
               <button data-order="chop">Get wood</button><button data-order="build">Build</button>
               <button data-order="rest">Rest</button><button id="walk">Walk to</button>
-              <small>WASD / arrows · 1 hour per action</small>
+              <button id="extract" data-order="extract" hidden>Gather material</button>
+              <small>WASD / arrows · 1h per action</small>
             </div>
           </div>
         </div>
@@ -177,12 +178,32 @@
     </nav>
     <div class="pages">
       <div id="geography" class="page" hidden>
-        <section>
+        <div id="atlas-switch" hidden>
+          <button id="region-view" aria-pressed="true" data-icon="Globe">Regions</button>
+          <button id="resource-view" aria-pressed="false" data-icon="Leaf">Resources</button>
+        </div>
+        <section id="field-guide" hidden>
+          <div id="samples" aria-label="Regional resources"></div>
+          <div class="habitat-title"><div><span id="guide-habitat"></span><h3 id="guide-name"></h3></div><canvas id="guide-art" height="116" width="116" aria-hidden="true"></canvas></div>
+          <p id="guide-climate"></p>
+          <div class="native-list">
+            <div><span data-icon="Wheat">Forage</span><strong id="guide-food"></strong></div>
+            <div><span data-icon="Trees">Timber</span><strong id="guide-tree"></strong></div>
+            <div><span data-icon="Footprints">Wildlife</span><strong id="guide-animal"></strong></div>
+          </div>
+          <div class="local-material">
+            <div class="pair"><strong id="guide-material"></strong><span id="guide-stock"></span></div>
+            <button id="find-material" data-icon="Crosshair">Find a deposit</button>
+            <p id="guide-project"></p>
+            <small id="guide-benefit"></small>
+          </div>
+        </section>
+        <section id="atlas-continents">
           <div class="pair"><h3 id="continent-count">Continents</h3><span id="atlas-living" data-icon="Users"></span></div>
           <div id="continents" class="region-list"></div>
           <div class="passage" data-icon="Waves"><div><b>Sea travel locked</b><p>People stay on connected land. Crossing the ocean requires boats.</p></div></div>
         </section>
-        <section>
+        <section id="atlas-islands">
           <h3 id="island-count">Islands</h3>
           <div id="islands" class="region-list"></div>
         </section>
@@ -217,6 +238,7 @@
               <span data-icon="Wheat"><b id="v-food"></b><small>Harvested</small></span>
             </div>
             <div class="visit-row"><button id="visit-village" data-icon="Castle">Visit</button><button id="village-plant" data-icon="Sprout">Plant field</button></div>
+            <div id="local-project" hidden><div class="pair"><strong id="project-name"></strong><small id="project-amount"></small></div><progress max="5" id="project-progress"></progress><p id="project-benefit"></p></div>
             <div class="pair"><h3>Fields</h3><small id="v-season"></small></div>
             <div id="plots" class="site-list"></div>
           </div>
@@ -306,7 +328,7 @@
     <button class="accent" type="submit" data-icon="Sparkles">Apply changes</button>
   </form>
 </dialog>
-<dialog id="help" aria-labelledby="help-title"><header><h2 id="help-title">Field guide</h2><button data-icon="X" data-close aria-label="Close"></button></header><div class="dialog-body"><h3>Massive world</h3><p>The Atlas lists landmasses and their living populations. Select a name or a gold camp marker to visit. Choose World view to zoom back out. Use Create to place new people on empty islands. People can walk or teleport only within connected land in this world. Boats are not available yet.</p><h3>Living environment</h3><p>Open the weather indicator to preview a season, sky or time of day. Use live sky restores the world view. Forecasts change at noon and midnight. The Rain power refills water and shows a local shower for three simulated hours. The environment effects switch hides atmospheric effects and lighting.</p><h3>Living settlements</h3><p>Visit Villages to jump to a home, field or building site. Homes form hamlets at two houses, villages at five and towns at ten. Linked roads ease travel. Fields grow faster with water. Healthy adults within four steps can harvest ripe crops outside winter. In God mode, choose Plant field and tap unused plains or coast near a house. Undo reverses your last intervention.</p><h3>Explore</h3><p>Press Space to play or pause. Click land to zoom in, scroll or pinch to zoom, and drag to pan. Tap or drag the minimap to explore. Press F or use the gold crosshair to return to your selection. Press 0 to fit the world. Press H or tap the telescope for a cinematic view. Tap people to follow them. Use Escape or the exit button to bring the tools back. Use the layer controls to change what the map shows.</p>
+<dialog id="help" aria-labelledby="help-title"><header><h2 id="help-title">Field guide</h2><button data-icon="X" data-close aria-label="Close"></button></header><div class="dialog-body"><h3>Continental ecosystems</h3><p>Open Atlas and select Resources. Choose a sample to see its climate, plants, animals and uses. Find a deposit jumps to real supplies on that landmass. Select a continent or island in Regions first to view its own stocks. Each settlement needs five units of its local material to complete a project. Adults walk to supplies within six land steps of the founding house. To help, possess an adult on a deposit and use Gather. Deposits run out. Check Villages for progress and benefits.</p><h3>Massive world</h3><p>The Atlas lists landmasses and their living populations. Select a name or a gold camp marker to visit. Choose World view to zoom back out. Use Create to place new people on empty islands. People can walk or teleport only within connected land in this world. Boats are not available yet.</p><h3>Living environment</h3><p>Open the weather indicator to preview a season, sky or time of day. Use live sky restores the world view. Forecasts change at noon and midnight. Zoom in for local weather. The Rain power refills water and shows a local shower for three simulated hours. The environment effects switch hides atmospheric effects and lighting.</p><h3>Living settlements</h3><p>Visit Villages to jump to a home, field or building site. Homes form hamlets at two houses, villages at five and towns at ten. Linked roads ease travel. Fields grow faster with water. Healthy adults within four steps can harvest ripe fields. Only the temperate woods and alpine taiga stop farming in winter. In God mode, choose Plant field and tap unused plains or coast near a house. Undo reverses your last intervention.</p><h3>Explore</h3><p>Press Space to play or pause. Click land to zoom in, scroll or pinch to zoom, and drag to pan. Tap or drag the minimap to explore. Press F or use the gold crosshair to return to your selection. Press 0 to fit the world. Press H or tap the telescope for a cinematic view. Tap people to follow them. Use Escape or the exit button to bring the tools back. Use the layer controls to change what the map shows.</p>
   <p id="map-legend"></p><h3>God mode</h3>
   <p><b>Powers</b> · Tap land as often as you like. Create places a new adult up to the population limit. Escape cancels a tool. Undo reverses up to eight interventions before time advances.</p>
   <p><b>Terrain</b> · Click or drag to paint. Size is the brush diameter in tiles. Select Pan to move the camera. The map edge stays ocean. People, graves, shelters and omens stay on dry land.</p>

@@ -4,7 +4,7 @@ import { neighbors, tileDistance } from './spatial.ts';
 
 const rank: Record<Action, number> = {
   consume: 0, withdraw: 1, trade: 2, share: 3, gather: 4, rest: 5, stock: 6, build: 7, 'collect-wood': 8,
-  attack: 9, steal: 10, move: 11, wait: 12,
+  attack: 9, steal: 10, extract: 11, move: 12, wait: 13,
 };
 export const RESOURCES = ['food', 'water'] as const;
 export const RELIEF = Object.freeze({ food: 300, water: 320 });

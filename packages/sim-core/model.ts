@@ -4,7 +4,8 @@ import type { Social } from './personality.ts';
 import { mix32 } from './random.ts';
 
 export const MASSIVE=2048;
-export const PLANET_VERSIONS = Object.freeze({ schema: 15, rules: 15, generator: 10, random: 1 });
+export const PLANET_VERSIONS = Object.freeze({ schema: 16, rules: 16, generator: 11, random: 1 });
+export const MASSIVE_V15 = Object.freeze({ schema: 15, rules: 15, generator: 10, random: 1 });
 export const VERSIONS = Object.freeze({ schema: 14, rules: 14, generator: 9, random: 1 });
 export const HOURS_PER_DAY = 24;
 export const DAYS_PER_YEAR = 365;
@@ -85,7 +86,7 @@ export const INVENTED_NAMES = Object.freeze(['Sun Path', 'River Covenant', 'Ston
   'Hearth Song', 'Wanderers\u2019 Creed', 'Two Hands', 'Open Bowl', 'Night Watch']);
 export const CAUSES = ['hunger', 'thirst', 'multiple', 'old-age', 'violence', 'illness', 'judgment'] as const;
 export type Cause = (typeof CAUSES)[number];
-export type Action = 'consume' | 'gather' | 'move' | 'rest' | 'wait' | 'share' | 'collect-wood' | 'build'
+export type Action = 'extract' | 'consume' | 'gather' | 'move' | 'rest' | 'wait' | 'share' | 'collect-wood' | 'build'
   | 'attack' | 'trade' | 'steal' | 'stock' | 'withdraw';
 export type Reason = 'reserves' | 'exploration' | 'known-resource' | 'need' | 'fatigue' | 'idle' | 'help' | 'shelter' | 'family' | 'village'
   | 'illness' | 'desperation' | 'revenge' | 'business' | 'sign';
@@ -130,10 +131,12 @@ export interface Ledger {
   game: { initial: number; regrown: number; lost: number }; gameHunted: number;
 }
 export interface Grid {
+  biome?: Uint8Array; deposit?: Uint8Array;
   terrain: Uint8Array; elevation: Uint8Array; foodCap: Uint8Array; waterCap: Uint8Array; food: Uint8Array; water: Uint8Array; wood: Uint8Array;
   soil: Uint8Array; paths: Uint8Array; claims: Uint8Array; game: Uint8Array;
 }
 export type EventFact =
+  | { kind: 'project'; tile: number; agent: number; name: string; zone: number }
   | { kind: 'resource-discovered' | 'resource-depleted'; agent: number; tile: number; resource: Resource }
   | { kind: 'death'; agent: number; tile: number; cause: Cause }
   | { kind: 'shared'; agent: number; tile: number; recipient: number; resource: Resource }

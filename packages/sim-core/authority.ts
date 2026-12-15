@@ -1,3 +1,4 @@
+import { nearestZone } from './ecosystems.ts';
 import { landIndex } from './geography.ts';
 import { plantField, repairLand } from './villages.ts';
 import { personName } from './names.ts';
@@ -8,7 +9,7 @@ import { personality } from './personality.ts';
 import { mix32 } from './random.ts';
 
 export const BRUSHES = ['plains', 'forest', 'highland', 'coast', 'ocean', 'spring', 'orchard', 'herd'] as const;
-export const ORDERS = ['north', 'south', 'east', 'west', 'eat', 'drink', 'forage', 'fetch', 'chop', 'build', 'rest', 'wait'] as const;
+export const ORDERS = ['north', 'south', 'east', 'west', 'eat', 'drink', 'forage', 'fetch', 'chop', 'extract', 'build', 'rest', 'wait'] as const;
 export const TRAITS = ['curiosity', 'genius', 'thrift', 'temper', 'openness', 'ambition', 'loyalty', 'generosity', 'forgiveness'] as const;
 const PERSONAL = ['possess', 'release', 'heal', 'supply', 'immortal', 'revive'] as const;
 const GLOBAL = ['heal', 'supply', 'knowledge', 'protection', 'needs'] as const;
@@ -101,6 +102,10 @@ function paint(state: State, cmd: Extract<GodCommand, {type: 'paint'}>): string 
       ledger.woodRegrown += woodCapacity(old) - grid.wood[t];
       grid.wood[t] = woodCapacity(terrain);
       grid.terrain[t] = terrain;
+      if (grid.biome && grid.deposit) {
+        if (!terrain) { grid.biome[t] = 0; grid.deposit[t] = 0; }
+        else if (!old) grid.biome[t] = nearestZone(t);
+      }
       grid.elevation[t] = [30, 68, 94, 112, 153][terrain] + mix32(t ^ state.config.seed) % (terrain === LAND.highland ? 52 : 13);
       grid.soil[t] = 0;
       if (!terrain) grid.paths[t] = grid.claims[t] = 0;

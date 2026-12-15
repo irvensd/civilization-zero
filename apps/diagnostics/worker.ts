@@ -13,6 +13,9 @@ const send = (message: Reply) => {
   // These are detached snapshot copies. The simulation retains its own grid.
   const fields=[message.food.stock,message.food.capacity,message.water.stock,message.water.capacity,
     message.wood,message.claims];
+  if (message.biome) fields.push(message.biome);
+  if (message.deposit) fields.push(message.deposit);
+  if (message.wildlife) fields.push(message.wildlife);
   if(message.terrain && message.elevation) fields.push(message.terrain,message.elevation);
   postMessage(message,{transfer:fields.map(a=>a.buffer as ArrayBuffer)});
 };
@@ -49,8 +52,11 @@ async function publish(world: Simulation, fresh = false, view: { state: WorldSta
   send({ type: 'snapshot', summary, digest: state.config.size===MASSIVE && !fresh ? '' : await stateDigest(state), seed: state.config.seed,
     size: state.config.size, people: state.agents.map(({ memory, goal, discoveries, ...person }) => person), latest, milestones,
     food: { totalCapacity:totalStock(state.grid.foodCap), stock: state.grid.food, capacity: state.grid.foodCap }, water: { totalCapacity:totalStock(state.grid.waterCap), stock: state.grid.water, capacity: state.grid.waterCap },
+    biome:state.grid.biome, deposit:state.grid.deposit,
     villages:state.villages??[], wood: state.grid.wood, claims: state.grid.claims, shelters: state.shelters, businesses: state.businesses, governments: state.governments, religions: state.religions, signs: state.signs,
-    chronicle: state.chronicle.slice(-400), paths: sparse(state.grid.paths, 1), soil: sparse(state.grid.soil, 2), game: sparse(state.grid.game, 3),
+    chronicle: state.chronicle.slice(-400), paths: sparse(state.grid.paths, 1), soil: sparse(state.grid.soil, 2), game: state.grid.biome ? [] : sparse(state.grid.game,3),
+    // Transfer the layer directly. Each camera only needs a few hundred visible cells.
+    wildlife: state.grid.biome ? state.grid.game : undefined,
     fresh, god: state.god, canUndo: world.canUndo, feedback,
     divine: state.divine.slice(-8).flatMap((act): WorldState['divine'] => {
       if (act.power !== 'god') return [act];
@@ -91,8 +97,10 @@ self.onmessage = async (message: MessageEvent<Request>) => {
       if (action.type === 'order') {
         const a = sim.inspect(action.id)!;
         if (a.death) feedback = a.name + ' died. Choose Revive to bring them back.';
+        else if (action.action === 'extract' && a.decision?.outcome === 'applied') feedback='Local material gathered for the settlement';
         else if (a.decision?.outcome === 'unavailable') {
-          feedback = action.action === 'build' ? 'Carry wood to an unfinished site. A second builder must help finish it.'
+          feedback = action.action === 'extract' ? 'An adult needs a deposit within six land steps of an unfinished village project.'
+            : action.action === 'build' ? 'Carry wood to an unfinished site. A second builder must help finish it.'
             : action.action === 'chop' ? 'Find a tree and leave room for wood.'
             : action.action === 'eat' || action.action === 'drink' ? 'Pack empty. Use Supply first.'
             : 'No stock here or your pack is full.';

@@ -217,3 +217,45 @@ body.cinematic #cinema{border:none;height:36px;width:36px}
 .passage p{margin-top:3px;color:#afc4d4}
 .views:has(#atlas-tab:not([hidden])) button{font-size:clamp(10px,.85vw,12px)}
 @media(max-width:380px){.region-list button{gap:4px}.region-list strong{font-size:13px}.region-list span{font-size:11px}}
+
+/* The field guide shares the journal with geography and village progress. */
+#atlas-switch,#samples{display:flex;align-items:stretch;gap:5px}
+#atlas-switch{margin:14px 20px 0;padding:3px;background:#05131f99;border:1px solid #94abc32b;border-radius:11px}
+#atlas-switch button{flex:1;display:flex;gap:7px;justify-content:center;font-size:12px;padding:7px;border-radius:8px;color:#a2bbc9}
+#atlas-switch svg{width:16px;height:16px}
+#atlas-switch button[aria-pressed=true]{background:#28424f;color:#ffe3a2;box-shadow:inset 0 0 0 1px #fbd88933}
+#geography #atlas-continents,#geography #field-guide{padding-top:18px}
+.region-list small{display:block;color:#9fb6c5;font-size:11.5px;font-weight:500;margin-top:2px}
+.region-list button{padding-block:6px}
+.region-list strong{font-size:14px;color:#ffefcc}
+#samples{gap:7px}
+#samples button{flex:1;border-radius:11px;border:1px solid #809fb342;background:#101e2a;min-width:0;padding:5px}
+#samples button:hover,#samples button[aria-pressed=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,#10212d)}
+#samples canvas{width:100%;display:block}
+.habitat-title{display:flex;justify-content:space-between;align-items:center;margin-top:12px}
+.habitat-title canvas{width:58px;height:58px}
+.habitat-title span{font-size:11px;color:var(--accent);letter-spacing:.12em;font-weight:700;text-transform:uppercase}
+#field-guide .habitat-title h3{font:700 24px Atlas,Georgia,serif;color:#fff2d6;letter-spacing:0;margin-top:3px;text-transform:none}
+#guide-climate,#project-benefit,.local-material small{font-size:13px;line-height:1.45;color:#b8ccda}
+#guide-climate{margin-top:6px}
+.native-list{margin:12px 0;display:grid;gap:8px}
+.native-list>div{display:flex;justify-content:space-between;color:#e9f2eb;font-size:13px}
+.native-list span{display:flex;align-items:center;gap:8px;color:#a7c1ce}
+.native-list svg{width:16px;height:16px;color:var(--accent)}
+.local-material,#local-project{padding:14px;border-radius:13px;border:1px solid #96c6d02b;background:#85bbdd0a}
+#guide-material,#project-name{font-size:15px;color:var(--accent,var(--gold))}
+#guide-stock,#project-amount{font-size:12px;color:#b6cfd9}
+#find-material{display:flex;justify-content:center;gap:8px;color:#112631;width:100%;border-radius:8px;background:var(--accent);padding:9px;font-size:13px;font-weight:700}
+#find-material svg{height:16px;width:16px}
+#guide-project{font-size:14px;font-weight:700;margin:14px 0 4px}
+#local-project{margin-bottom:20px}
+#local-project .pair{margin-bottom:3px}
+#project-progress{width:100%;accent-color:#bedd9b;height:8px;margin-bottom:6px}
+#extract:not([hidden]){grid-column:1/3;color:#ffe7b7}
+#extract:not([hidden])+small{grid-column:3/5;align-self:center}
+@media(max-width:480px){
+  #atlas-switch{margin-top:9px}
+  #extract:not([hidden])+small{font-size:9px}
+  #geography #atlas-continents,#geography #field-guide{padding-top:12px}
+  .region-list small{font-size:11px}
+}

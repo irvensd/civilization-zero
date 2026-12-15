@@ -1,3 +1,5 @@
+import { ZONE, ecosystems } from '../../packages/sim-core/ecosystems.ts';
+import { nativeTree, material } from './nature.ts';
 import { mix32 } from '../../packages/sim-core/random.ts';
 import { LAND } from '../../packages/sim-core/model.ts';
 import type { Environment } from './landscape.ts';
@@ -7,12 +9,15 @@ import type { Snapshot } from './protocol.ts';
 export function ground(ctx:CanvasRenderingContext2D, world:Snapshot, terrain:Uint8Array, tile:number, x:number, y:number, unit:number, env:Environment) {
   const biome = terrain[tile];
   if (!biome) return;
-  const seed = mix32(tile ^ world.seed), winter = env.season==='winter', fall = env.season==='autumn';
+  const zone=world.biome?.[tile]??0;
+  const cold = !zone || ecosystems[zone].frost;
+  const seed = mix32(tile ^ world.seed), winter = cold && env.season==='winter', fall = cold && env.season==='autumn';
   const r = unit/72;
   const oval = (x:number,y:number,w:number,h:number,fill:string,tilt=0) => {
     ctx.beginPath();ctx.ellipse(x,y,w,h,tilt,0,Math.PI*2);ctx.fillStyle=fill;ctx.fill();
   };
-  const rock = biome===LAND.highland || biome===LAND.coast;
+  const rock = biome===LAND.highland || biome===LAND.coast || zone===ZONE.desert && biome===LAND.plains;
+  if (world.deposit?.[tile]) material(ctx,zone,x-unit*.22,y-unit*.18,unit*.46);
   for(let i=0;i<5;i++) {
     const n=mix32(seed+i), u=x+((n&255)/256-.5)*unit, v=y+(((n>>>8)&255)/256-.5)*unit;
     const s=r*(1.5+(n>>>28)*.12);
@@ -32,8 +37,8 @@ export function ground(ctx:CanvasRenderingContext2D, world:Snapshot, terrain:Uin
     }
   }
   const water = world.water.stock[tile], wood=world.wood[tile], food=world.food.stock[tile];
-  const pool = water && (world.water.capacity[tile]>=17 || seed%9===0);
-  const tree = wood && (biome===LAND.forest || seed%14===0);
+  const pool = water && (zone===ZONE.desert && seed%4===0 || world.water.capacity[tile]>=17 || seed%9===0);
+  const tree = wood && (biome===LAND.forest || seed%(zone===ZONE.desert?55:14)===0);
   const berries = food && seed%5===0 && !rock;
   if (!tree && !berries && !pool && !(rock && seed%7===0)) return;
   ctx.save();
@@ -60,7 +65,9 @@ export function ground(ctx:CanvasRenderingContext2D, world:Snapshot, terrain:Uin
     oval(5+side*11*env.warmth,2,21+10*env.warmth,6,'#1c321951',side*.12);
     ctx.fillStyle='#472e22';ctx.fillRect(-4,-23,8,25);
     ctx.fillStyle='#a7683b';ctx.fillRect(-3,-20,3,21);
-    if(!winter && seed%4===0) {
+    if (zone && zone!==ZONE.taiga) {
+      nativeTree(ctx,zone,seed,!!food && !winter,winter,fall);
+    } else if(!zone && !winter && seed%4===0) {
       const spring=env.season==='spring';
       const colors=spring?['#813f5a','#d96f86','#ffabb2','#ffe2da']:
         fall?['#732c22','#c84420','#eb8125','#ffd365']:['#163a2a','#357337','#72a936','#c1de64'];
@@ -92,7 +99,7 @@ export function ground(ctx:CanvasRenderingContext2D, world:Snapshot, terrain:Uin
     }
     for(let i=0;i<Math.min(6,food);i++) {
       const u=i*4-10, v=-4-(mix32(i+tile)%9);
-      oval(u,v,2.2,2.4,'#963326');oval(u-.5,v-1,1.65,1.6,'#ff7960');
+      oval(u,v,2.2,2.4,'#783228');oval(u-.5,v-1,1.65,1.6,['#ff7960','#ff6654','#ffd059','#ffbb3a','#de8348','#bc8fff'][zone]);
     }
   } else if(rock) {
     oval(4,0,13,5,'#382c3659');

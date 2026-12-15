@@ -1,9 +1,12 @@
+import { PROJECT_COST, ZONE, dormant } from './ecosystems.ts';
+import { hasProject } from './projects.ts';
 import { ADULT_AGE, HOURS_PER_DAY, LAND, LOAD_LIMIT, PATH_LIMIT, SETTLEMENT_NAMES, ageAt, seasonAt, settlementName } from './model.ts';
 import type { Agent, EventFact, State, Intent, Shelter } from './model.ts';
 import { neighbors, tileDistance } from './spatial.ts';
 
 export interface Farm { tile: number; planted: number; growth: number; harvests: number }
 export interface Village {
+  materials?: number;
   center: number; name: string; founded: number; houses: number[]; farms: Farm[];
   roads: [number,number][]; harvested: number; lastHarvest: number | null;
 }
@@ -145,22 +148,25 @@ export function growVillages(state:State,live:Agent[],tick:number,emit:Emit, rec
   if (tick<=activeAfter(state) || tick%6 || !state.shelters.length) return;
   settle(state,tick,emit);
   const {grid,config,ledger}=state;
-  if (!config.replenishment || seasonAt(tick)==='winter') return;
+  if (!config.replenishment) return;
+  const season=seasonAt(tick);
   const workers = live.filter(a=>!a.death && !a.sick && a.id!==state.god?.controlled && ageAt(a,tick)>=ADULT_AGE);
   const assigned = new Set<number>();
   for(const v of state.villages??[]) {
+    if (dormant(grid,v.center,season)) continue;
+    const equipped = v.materials===PROJECT_COST;
     let total=0;
     for(const farm of v.farms) {
       const t=farm.tile;
       if (farm.growth<3) {
-        if (grid.water[t] || tick%12===0) farm.growth++;
+        if (grid.water[t] || tick%12===0 || (equipped && hasProject(state,t,ZONE.woodland))) farm.growth++;
         continue;
       }
       // Each nearby adult can gather at most one ripe plot in a six-hour shift.
       const worker=workers.find(a=>!assigned.has(a.id) && tileDistance(a.tile,t,config.size)<=4 &&
         route(state,a.tile,new Set([t]),4));
       if (!worker) continue;
-      const yieldSize=grid.water[t] ? 6 : 4;
+      const yieldSize=(grid.water[t] ? 6 : 4) + (equipped && hasProject(state,t,ZONE.taiga) ? 2 : 0);
       const pack=Math.min(LOAD_LIMIT-worker.food,yieldSize);
       const stored=Math.min(14-grid.food[t],yieldSize-pack);
       if (!pack && !stored) continue;
@@ -190,8 +196,9 @@ export function growVillages(state:State,live:Agent[],tick:number,emit:Emit, rec
 // Builders remember their own hamlet. Ripe crops draw them back unless a more urgent need wins.
 export function villageWork(state:State, sites:ReadonlyMap<number,Shelter>, tick:number) {
   const jobs = new Map<number,Intent>();
-  if (seasonAt(tick)==='winter' || !state.config.replenishment) return jobs;
+  if (!state.config.replenishment) return jobs;
   for (const v of state.villages??[]) {
+    if (dormant(state.grid,v.center,seasonAt(tick))) continue;
     const farmers = v.houses.map(h=>state.agents[sites.get(h)!.builders[0]-1]);
     for (let i=0;i<farmers.length;i++) {
       const farm = v.farms[i];

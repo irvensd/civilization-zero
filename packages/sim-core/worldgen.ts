@@ -1,3 +1,4 @@
+import { ZONE, depositAt, ecosystems, nativeZone } from './ecosystems.ts';
 import { continents, islands, regions, landIndex, anchor } from './geography.ts';
 import { personName } from './names.ts';
 import { personality } from './personality.ts';
@@ -68,7 +69,7 @@ function planet(grid:Grid,salt:number) {
   return ids;
 }
 
-function makeGrid(config: WorldConfig, attempt: number) {
+function makeGrid(config: WorldConfig, attempt: number, regional: boolean) {
   const { seed, size, ruggedness, waterDensity, foodAbundance } = config;
   const domain = stream(seed, 0x1001 + attempt);
   const heightSeed = stream(domain, 1), moistureSeed = stream(domain, 2), stockSeed = stream(domain, 3);
@@ -80,6 +81,12 @@ function makeGrid(config: WorldConfig, attempt: number) {
   };
   const landIds = size === MASSIVE ? planet(grid, heightSeed) : undefined;
   if (landIds === null) return null;
+  const climates = new Map<number, number>();
+  if (regional && landIds) {
+    grid.biome = new Uint8Array(n);
+    grid.deposit = new Uint8Array(n);
+    for (const region of regions) climates.set(landIds[anchor(region)], nativeZone(region.name));
+  }
   if (!landIds) {
     for (let y = 1; y < size - 1; y++) {
       for (let x = 1; x < size - 1; x++) {
@@ -100,19 +107,31 @@ function makeGrid(config: WorldConfig, attempt: number) {
     const x = tile % size, y = Math.floor(tile / size);
     const moisture = noise(x, y, size===MASSIVE ? 52 : size / 8, moistureSeed);
     const coast = neighbors(tile, size).some(next => !grid.terrain[next]);
-    const high = grid.elevation[tile] >= 158 - Math.floor(ruggedness / 3);
-    const forest = !high && !coast && moisture > 126;
+    const zone = regional && landIds ? climates.get(landIds[tile])! : 0;
+    const local = ecosystems[zone];
+    const high = grid.elevation[tile] >= (local?.treeLine ?? (158 - Math.floor(ruggedness / 3)));
+    const forest = !high && !coast && moisture > (local?.woodland ?? 126);
     grid.terrain[tile] = coast ? LAND.coast : high ? LAND.highland : forest ? LAND.forest : LAND.plains;
     grid.wood[tile] = woodCapacity(grid.terrain[tile]);
     const herd = mix32(stockSeed ^ tile ^ 0x51ee7);
     const cap = gameCapacity(grid.terrain[tile]);
-    grid.game[tile] = size===MASSIVE && herd%97!==0 ? 0 : Math.min(cap, 1 + (herd % 2) + (grid.terrain[tile] === LAND.forest ? 1 : 0));
+    grid.game[tile] = size===MASSIVE && herd % (local?.herdSpacing ?? 97) !== 0 ? 0 : Math.min(cap, 1 + (herd % 2) + (grid.terrain[tile] === LAND.forest ? 1 : 0));
     const forage = mix32(stockSeed ^ tile);
     const spring = mix32(stockSeed ^ tile ^ 0xa42c1291);
-    const foodChance = 6 + Math.floor(foodAbundance / 2) + (forest ? 23 : high ? -4 : 0);
-    const waterChance = 2 + Math.floor(waterDensity / 4) + (moisture > 150 ? 5 : 0);
+    let foodChance = 6 + Math.floor(foodAbundance / 2) + (forest ? 23 : high ? -4 : 0);
+    let waterChance = 2 + Math.floor(waterDensity / 4) + (moisture > 150 ? 5 : 0);
+    if (local) {
+      foodChance += local.foodChance;
+      waterChance += local.waterChance;
+      if (zone === ZONE.desert && forest) { waterChance += 64; foodChance += 31; }
+      if (zone === ZONE.volcanic) foodChance += high ? -15 : 25;
+    }
     if (forage % 100 < foodChance) grid.food[tile] = grid.foodCap[tile] = 3 + ((forage >>> 8) % 6) + Math.floor(foodAbundance / 15);
     if (!coast && spring % 100 < waterChance) grid.water[tile] = grid.waterCap[tile] = 10 + ((spring >>> 8) % 10);
+    if (grid.biome && grid.deposit) {
+      grid.biome[tile] = zone;
+      grid.deposit[tile] = depositAt(zone, grid.terrain[tile], !!grid.waterCap[tile], mix32(stockSeed ^ tile ^ 0x10668));
+    }
   }
   return { grid, landIds };
 }
@@ -206,14 +225,14 @@ function chooseSpawns(grid: Grid, config: WorldConfig, attempt: number, ids?: Ui
   return null;
 }
 
-export function generate(config: WorldConfig): State {
+export function generate(config: WorldConfig, regional = config.size === MASSIVE): State {
   let founderRandomState = stream(config.seed, 0x3001);
   function roll(max: number): number {
     founderRandomState = nextRandom(founderRandomState);
     return founderRandomState % max;
   }
   for (let attempt = 0; attempt < 16; attempt++) {
-    const generated = makeGrid(config, attempt);
+    const generated = makeGrid(config, attempt, regional);
     if (!generated) continue;
     const { grid, landIds } = generated;
     const spawns = chooseSpawns(grid, config, attempt, landIds);

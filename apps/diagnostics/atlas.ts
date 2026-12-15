@@ -1,3 +1,5 @@
+import { ecosystems } from '../../packages/sim-core/ecosystems.ts';
+import { accents, wildlife } from './nature.ts';
 import { MASSIVE } from '../../packages/sim-core/model.ts';
 import { WorldAtlas } from './world-atlas.ts';
 import { Moments } from './moments.ts';
@@ -134,6 +136,8 @@ export class Atlas {
   scenic=false;
   effects = true;
   climate:Preview={};
+  localZone=0;
+  onClimateChange?:()=>void;
   showingPeople=false;
   reduced = false;
   #figures?: HTMLCanvasElement;
@@ -178,7 +182,12 @@ export class Atlas {
 
   draw(world: Snapshot, layer: Layer, following: number | null, place: number | null, trails: ReadonlyMap<number, number[]> = new Map(), zoom: Zoom = 'close') {
     const size = world.size;
-    const env=environment(world.seed,world.summary,this.effects?this.climate:{hour:12});
+    const focusTile = following ? world.people[following-1]?.tile : place;
+    const center = this.#center;
+    const location = center ? Math.min(size-1,Math.floor(center[0])) + Math.floor(center[1])*size : focusTile;
+    const zone = zoom==='whole' || location==null ? 0 : world.biome?.[location]??0;
+    if (this.localZone!==zone) { this.localZone=zone; this.onClimateChange?.(); }
+    const env=environment(world.seed,world.summary,this.effects?this.climate:{hour:12},zone);
     const natural=layer==='people' || layer==='lands';
     if (world.terrain && world.terrain !== this.#terrain) {
       this.#terrain = world.terrain;
@@ -196,7 +205,7 @@ export class Atlas {
     if (this.#terrain && this.#elevation && this.#season !== env.season) {
       this.#season = env.season;
       this.#miniDirty=true;
-      landscape(this.#land, this.#terrain, this.#elevation, size, env.season, this.#ground);
+      landscape(this.#land, this.#terrain, this.#elevation, size, env.season, this.#ground, world.biome);
     }
     if(following!==null && following!==this.#subject) this.reset();
     this.#subject=following;
@@ -325,7 +334,11 @@ export class Atlas {
       for(let y=y0;y<Math.min(size,y1+1);y++) for(let x=x0;x<x1;x++) {
         const tile=y*size+x;
         if(built.has(tile)) continue;
-        if(this.#terrain[tile]) ground(ctx,world,this.#terrain,tile,...at(tile),unit,env);
+        if(this.#terrain[tile]) {
+          const [x,y]=at(tile);
+          ground(ctx,world,this.#terrain,tile,x,y,unit,env);
+          if(world.wildlife?.[tile] && world.biome) wildlife(ctx,world.biome[tile],x-unit*.18,y+unit*.07,unit*.86,tile);
+        }
         // Classic maps blend the beach into the first ocean cell.
         else if(size===MASSIVE || !neighbors(tile,size).some(n=>this.#terrain![n])) water.push([...at(tile),tile]);
       }
@@ -394,6 +407,24 @@ export class Atlas {
         ctx.fillRect(x-unit*.015,y-unit*.08,unit*.03,unit*.16);
       }
     }
+    if (this.planet.guide.active && world.deposit && world.biome && layer==='people' && !this.scenic && unit>=ratio*2) {
+      ctx.save();
+      for(let y=y0;y<y1;y++) for(let x=x0;x<x1;x++) {
+        const tile=y*size+x;
+        if(!world.deposit[tile]) continue;
+        const [u,v]=at(tile);
+        const color=accents[world.biome[tile]];
+        if(unit<ratio*18) {
+          circle(u,v,ratio*2.9,'#172533');
+          circle(u,v,ratio*1.8,color);
+        } else {
+          const r=unit*.36;
+          ctx.strokeStyle=color;ctx.lineWidth=ratio*1.35;ctx.fillStyle=color+'24';
+          ctx.beginPath();ctx.roundRect(u-r,v-r,2*r,2*r,r*.4);ctx.fill();ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
     this.planet.draw(ctx,at,unit,ratio,layer==='people' && !this.scenic);
     const labels = this.#labels;
     labels.length=0;
@@ -461,7 +492,9 @@ export class Atlas {
   }
 
   describe(tile: number, world: Snapshot) {
-    const terrain = ['Ocean', 'Coast', 'Plains', 'Forest', 'Highland'][this.#terrain?.[tile] ?? 0];
+    const zone=ecosystems[world.biome?.[tile]??0];
+    const kind=this.#terrain?.[tile]??0;
+    const terrain = zone?.habitats[kind-1] ?? ['Ocean', 'Coast', 'Plains', 'Forest', 'Highland'][kind];
     const town = world.governments[world.claims[tile] - 1];
     const v=villageAt(world,tile);
     const farm=v?.farms.find(f=>f.tile===tile);
@@ -471,6 +504,13 @@ export class Atlas {
       v?.center===tile?'Founding house':'Cottage' : v?'Road':town?.name;
     const region=this.planet.name(tile);
     if(region && !this.#terrain?.[tile]) return region+' · Open water';
+    if(zone) {
+      const goods = world.deposit?.[tile] ? zone.material+' '+world.deposit[tile] : '';
+      const herd = world.wildlife?.[tile];
+      return [region,detail,terrain,goods,herd?zone.animal+' '+herd:'',
+        zone.food+' '+world.food.stock[tile], 'Water '+world.water.stock[tile],
+        world.wood[tile]?zone.tree+' '+world.wood[tile]:''].filter(Boolean).join(' · ');
+    }
     return [region,detail, terrain, (tile % world.size) + ', ' + Math.floor(tile / world.size),
       'Food ' + world.food.stock[tile], 'Water ' + world.water.stock[tile]].filter(Boolean).join(' · ');
   }

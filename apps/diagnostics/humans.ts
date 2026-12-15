@@ -27,7 +27,7 @@ export function activity(a: PersonView, controlled = false): string {
   if (d.outcome === 'unavailable') return 'Waiting';
   if (d.kind === 'consume') return d.resource === 'water' ? 'Drinking' : 'Eating';
   if (d.kind === 'gather') return d.resource === 'water' ? 'Fetching water' : 'Foraging';
-  return { 'collect-wood':'Gathering wood', build:'Building', rest:'Resting', move:'Walking', attack:'Fighting',
+  return { extract:'Gathering materials', 'collect-wood':'Gathering wood', build:'Building', rest:'Resting', move:'Walking', attack:'Fighting',
     trade:'Trading', share:'Sharing', steal:'Stealing', stock:'Stocking stall', withdraw:'Taking supplies' }[d.kind];
 }
 
@@ -37,7 +37,7 @@ export function human(ctx: CanvasRenderingContext2D, a: PersonView, look: Return
   const { skin, hair, style, coat:[base,bright], phase, beard } = look;
   const d = !portrait && a.decision?.outcome === 'applied' ? a.decision : null;
   const kind = d?.kind;
-  const rest = kind === 'rest', work = kind === 'gather' || kind === 'collect-wood' || kind === 'build';
+  const rest = kind === 'rest', work = kind === 'extract' || kind === 'gather' || kind === 'collect-wood' || kind === 'build';
   const gesture = kind === 'trade' || kind === 'share' || kind === 'attack' || kind === 'withdraw' || kind === 'steal' || kind === 'stock';
   const t = clock + phase, swing = moving ? Math.sin(17*t) : 0;
   const reach = (1-Math.cos(t*10))/2;
@@ -119,7 +119,7 @@ export function human(ctx: CanvasRenderingContext2D, a: PersonView, look: Return
   const eat = kind === 'consume';
   const px = eat ? 2 : work ? 5+reach*4 : -7+swing*5, py = eat ? -18-4*reach : work ? -9+4*reach : -10;
   line(-6,-17,px,py,6.2,ink);line(-6,-17,px,py,4,bright);oval(px,py,2.35,2.45,skin,true);
-  if (kind === 'collect-wood' || kind === 'build') {
+  if (kind === 'extract' || kind === 'collect-wood' || kind === 'build') {
     line(7,handY,16,handY-5,4.8,ink);line(7,handY,16,handY-5,3.4,'#ae6b37');oval(16,handY-5,1.6,2,'#ffce93');
   } else if (eat || kind === 'gather' || gesture && kind !== 'attack') {
     const water = d?.resource === 'water', u = eat ? px+2 : handX+2, v = eat ? py-1 : handY-2;

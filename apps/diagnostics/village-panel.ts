@@ -1,3 +1,4 @@
+import { PROJECT_COST, ecosystems } from '../../packages/sim-core/ecosystems.ts';
 import { CROP_STAGES, stage } from '../../packages/sim-core/villages.ts';
 import { tileDistance } from '../../packages/sim-core/spatial.ts';
 import type { Snapshot } from './protocol.ts';
@@ -43,7 +44,16 @@ export function villagePanel(visit:(tile:number)=>void) {
       el('v-homes').textContent=String(n);
       el('v-locals').textContent=String(nearby(world,v.center));
       el('v-food').textContent=String(v.harvested);
-      el('v-season').textContent=world.summary.season==='winter'?'Winter · dormant':v.farms.filter(f=>f.growth===3).length+' ripe';
+      const eco=ecosystems[world.biome?.[v.center]??0];
+      el('local-project').hidden=!eco;
+      if (eco) {
+        const done=v.materials===PROJECT_COST;
+        el('project-name').textContent=eco.project;
+        el('project-amount').textContent=done?'Complete':eco.material+' · '+(v.materials??0)+'/'+PROJECT_COST;
+        (el('project-progress') as HTMLProgressElement).value=v.materials??0;
+        el('project-benefit').textContent=done ? eco.benefit : 'Gather '+eco.material.toLowerCase()+' within six land steps of the founding house. '+eco.benefit;
+      }
+      el('v-season').textContent=world.summary.season==='winter' && (!eco || eco.frost)?'Winter · dormant':v.farms.filter(f=>f.growth===3).length+' ripe';
       rows('plots',v.farms.map((f,i)=>[f.tile,'Field '+(i+1),CROP_STAGES[f.growth]]),'Waiting for a farmer and open land.');
     }
     const sites=world.shelters.filter(s=>s.completed===null).sort((a,b)=>b.wood-a.wood);

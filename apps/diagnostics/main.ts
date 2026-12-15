@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { ecosystems } from '../../packages/sim-core/ecosystems.ts';
 import { villageAt } from './settlements.ts';
 import { villagePanel } from './village-panel.ts';
 import { stage } from '../../packages/sim-core/villages.ts';
@@ -248,6 +249,7 @@ function why(person: PersonView): string {
   const resource = d.resource === 'water' ? 'drinking water' : 'food';
   const reason = d.resource === 'water' ? 'thirsty' : 'hungry';
   if (d.outcome === 'unavailable') {
+    if (d.kind === 'extract') return 'There was no available material or unfinished project within reach.';
     if (d.kind === 'gather') return `Tried to gather ${resource}, but there was none left when it was their turn.`;
     if (d.kind === 'share') return 'Tried to share supplies, but the other person moved away or no longer needed them.';
     if (d.kind === 'attack') return 'Went to fight, but their opponent moved out of reach.';
@@ -256,13 +258,14 @@ function why(person: PersonView): string {
     return 'Tried to act, but could not finish that action this hour.';
   }
   switch (d.kind) {
-    case 'move': return d.reason === 'village' ? 'Heading back to their village.' : d.reason === 'known-resource' ? `Heading toward a known source of ${resource} to replenish their supplies.` :
+    case 'move': return d.reason==='village' && world?.deposit?.[d.tile] ? 'Heading to a local resource for a village project.' : d.reason === 'village' ? 'Heading back to their village.' : d.reason === 'known-resource' ? `Heading toward a known source of ${resource} to replenish their supplies.` :
       d.reason === 'family' ? 'Heading back to the shelter they call home.' : d.reason === 'shelter' ? 'Looking for wood to help build a shelter.' :
       d.reason === 'business' ? 'Heading back to the stall they run.' : 'Exploring nearby land to find useful places.';
     case 'gather': return `Gathering ${resource} so they have some for later.`;
     case 'consume': return `${d.resource === 'water' ? 'Drinking' : 'Eating'} because they were ${reason}.`;
     case 'rest': return d.reason === 'illness' ? 'Resting to recover from illness.' : 'Resting because they were tired.';
     case 'share': return `Gave ${resource} to ${named(d.target)}, who needed it.`;
+    case 'extract': return 'Gathering a local resource for a village project.';
     case 'collect-wood': return 'Collecting wood to help build a shelter.';
     case 'build': return 'Contributed wood to a shared shelter.';
     case 'attack': return d.reason === 'revenge' ? `Fighting ${named(d.target)} back after a robbery.` :
@@ -342,6 +345,7 @@ function headline(event: WorldEvent) {
     case 'birth': return `${named(event.agent)} was born to ${event.parents.map(named).join(' and ')} (generation ${event.generation}).`;
     case 'family-formed': return `${named(event.agent)} and ${named(event.partner)} formed a household.`;
     case 'village-growth': return event.name + ' is now a ' + stage(event.houses).toLowerCase() + ' with ' + event.houses + (event.houses===1?' home.':' homes.');
+    case 'project': return event.name + ' completed ' + ecosystems[event.zone].project.toLowerCase() + '.';
     case 'harvest': return event.name + ' harvested ' + event.food + ' food.';
     case 'shelter-built': return `${event.builders.length} people finished building a shelter together.`;
     case 'resource-depleted': return `${named(event.agent)} took the last ${event.resource} from a spot.`;
@@ -725,6 +729,8 @@ function visit(tile:number) {
   panel.update(world,tile);
   setLayer('people');setZoom('street');hideMobile();
 }
+atlas.planet.guide.changed=redraw;
+atlas.planet.guide.visit=tile=>{ atlas.planet.visit?.(tile); setZoom('street'); };
 atlas.planet.visit=tile=>{
   if(!world) return;
   if (tools.choosingDestination) {
@@ -830,6 +836,7 @@ function toggleJournal(open:boolean) {
   get('panel-toggle').setAttribute('aria-expanded',String(open));
 }
 function page(id:string, open=true) {
+  if(atlas.planet.guide.active || id==='geography') redraw();
   for (const item of document.querySelectorAll<HTMLElement>('.page')) item.hidden = item.id !== id;
   for (const button of document.querySelectorAll<HTMLElement>('[data-view]')) button.setAttribute('aria-pressed',String(button.dataset.view===id));
   if (open) {

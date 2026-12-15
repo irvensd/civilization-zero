@@ -1,4 +1,5 @@
-import { MASSIVE, PLANET_VERSIONS } from '../sim-core/model.ts';
+import { PROJECT_COST, zones } from '../sim-core/ecosystems.ts';
+import { MASSIVE, MASSIVE_V15, PLANET_VERSIONS } from '../sim-core/model.ts';
 import { upgradeNames } from '../sim-core/names.ts';
 import { readCommand } from '../sim-core/authority.ts';
 import { BOND_LIMIT, MEMORY_SLOTS, MOMENTS, personality } from '../sim-core/personality.ts';
@@ -11,10 +12,13 @@ import { neighbors, tileDistance } from '../sim-core/spatial.ts';
 export const MAX_SAVE_BYTES = 16 * 1024 * 1024;
 const MAGIC = 'civilization-zero';
 const gridKeys = ['terrain', 'elevation', 'foodCap', 'waterCap', 'food', 'water', 'wood', 'soil', 'paths', 'claims', 'game'] as const;
-const actions = ['consume', 'gather', 'move', 'rest', 'wait', 'share', 'collect-wood', 'build', 'attack', 'trade', 'steal', 'stock', 'withdraw'] as const;
+const regionalKeys = [...gridKeys, 'biome', 'deposit'] as const;
+const layers = (grid: Grid) => grid.biome ? regionalKeys : gridKeys;
+export const versionsFor = (state: State) => state.config.size !== MASSIVE ? VERSIONS : state.grid.biome ? PLANET_VERSIONS : MASSIVE_V15;
+const actions = ['extract', 'consume', 'gather', 'move', 'rest', 'wait', 'share', 'collect-wood', 'build', 'attack', 'trade', 'steal', 'stock', 'withdraw'] as const;
 const reasons = ['reserves', 'exploration', 'known-resource', 'need', 'fatigue', 'idle', 'help', 'shelter', 'family', 'illness', 'desperation', 'revenge', 'business', 'village', 'sign'] as const;
 const outcomes = ['applied', 'unavailable'] as const;
-const eventKinds = ['resource-discovered', 'resource-depleted', 'death', 'shared', 'shelter-built', 'family-formed', 'birth',
+const eventKinds = ['project','resource-discovered', 'resource-depleted', 'death', 'shared', 'shelter-built', 'family-formed', 'birth',
   'fight', 'theft', 'fell-ill', 'business-opened', 'business-closed', 'business-inherited', 'trade', 'tech-discovered',
   'religion-founded', 'converted', 'sign', 'miracle', 'village-growth', 'harvest', 'government-formed'] as const;
 const targeting = new Set(['share', 'attack', 'trade', 'steal', 'stock', 'withdraw']);
@@ -38,11 +42,11 @@ function counts(value: unknown, label: string): Totals {
 }
 
 function encodeGrid(grid: Grid): Record<(typeof gridKeys)[number], string> {
-  const result = {} as Record<(typeof gridKeys)[number], string>;
-  for (const key of gridKeys) {
+  const result = {} as Record<keyof Grid, string>;
+  for (const key of layers(grid)) {
     let bytes = '';
-    for (let i = 0; i < grid[key].length; i += 8192) {
-      bytes += String.fromCharCode(...grid[key].subarray(i, i + 8192));
+    for (let i = 0; i < grid[key]!.length; i += 8192) {
+      bytes += String.fromCharCode(...grid[key]!.subarray(i, i + 8192));
     }
     result[key] = btoa(bytes);
   }
@@ -67,11 +71,11 @@ export async function stateDigest(state: State): Promise<string> {
   if(state.config.size!==MASSIVE) return digestOf([VERSIONS, canonicalPayload(state)]);
   // Fingerprint the raw layers. Gzip headers and compression levels can differ between browsers.
   const hashes={} as Record<keyof Grid,string>;
-  for(const key of gridKeys) {
+  for(const key of layers(state.grid)) {
     const bytes=await crypto.subtle.digest('SHA-256',state.grid[key] as Uint8Array<ArrayBuffer>);
     hashes[key]=Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
   }
-  return digestOf([PLANET_VERSIONS,canonicalPayload(state,hashes)]);
+  return digestOf([versionsFor(state),canonicalPayload(state,hashes)]);
 }
 
 async function digestOf(input: unknown): Promise<string> {
@@ -85,13 +89,13 @@ export async function encodeSave(state: State): Promise<string> {
   let packed:Grid|undefined;
   if(massive) {
     packed={} as Grid;
-    for(const key of gridKeys) {
+    for(const key of layers(state.grid)) {
       const stream=new Blob([state.grid[key] as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new CompressionStream('gzip'));
       packed[key]=new Uint8Array(await new Response(stream).arrayBuffer());
     }
   }
   const payload=canonicalPayload(state,encodeGrid(packed??state.grid));
-  const versions=massive?PLANET_VERSIONS:VERSIONS;
+  const versions=versionsFor(state);
   const digest=massive?await stateDigest(state):await digestOf([versions,payload]);
   const text = JSON.stringify({magic:MAGIC,versions,digest,payload});
   if (new TextEncoder().encode(text).length > MAX_SAVE_BYTES) throw new Error('Save exceeds 16 MiB');
@@ -117,12 +121,12 @@ async function inflate(bytes:string,n:number) {
   return data;
 }
 
-async function loadGrid(value: unknown, size: number, edited: boolean): Promise<Grid> {
+async function loadGrid(value: unknown, size: number, edited: boolean, regional:boolean): Promise<Grid> {
   const obj = object(value, 'grid');
   const n = size * size;
   const expected = Math.ceil(n / 3) * 4;
   const grid = {} as Grid;
-  for (const key of gridKeys) {
+  for (const key of regional ? regionalKeys : gridKeys) {
     const encoded = string(obj[key], size===MASSIVE?expected+65536:expected, key);
     if(size===MASSIVE) {
       const bytes=atob(encoded);
@@ -139,6 +143,10 @@ async function loadGrid(value: unknown, size: number, edited: boolean): Promise<
   for (let tile = 0; tile < n; tile++) {
     const { terrain, foodCap, waterCap, food, water } = grid;
     const edge = tile < size || tile >= n - size || tile % size === 0 || tile % size === size - 1;
+    if (grid.biome && grid.deposit &&
+        (terrain[tile] ? !grid.biome[tile] || grid.biome[tile] > zones.length || grid.deposit[tile] > 8 : grid.biome[tile] || grid.deposit[tile])) {
+      throw new Error('Invalid ecosystem or deposit at ' + tile);
+    }
     if (terrain[tile] > 4 || (edge && terrain[tile]) || foodCap[tile] > 14 || waterCap[tile] > 19 ||
       grid.wood[tile] > woodCapacity(terrain[tile]) || food[tile] > foodCap[tile] || water[tile] > waterCap[tile] || (!terrain[tile] && (foodCap[tile] || waterCap[tile])) ||
       grid.soil[tile] > SOIL_LIMIT || grid.paths[tile] > PATH_LIMIT || grid.claims[tile] > GOVERNMENT_LIMIT ||
@@ -267,8 +275,9 @@ export async function decodeSave(text: string): Promise<State> {
   const prior = legacy || (versions.schema === 11 && versions.rules === 11);
   const upgrade = prior || (versions.schema === 12 && versions.rules === 12);
   const preVillage = upgrade || (versions.schema === 13 && versions.rules === 13);
-  const planet=versions.schema===PLANET_VERSIONS.schema;
-  const expected = planet?PLANET_VERSIONS:preVillage ? { ...VERSIONS, schema: versions.schema, rules: versions.rules } : VERSIONS;
+  const regional = versions.schema === PLANET_VERSIONS.schema;
+  const planet = regional || versions.schema === MASSIVE_V15.schema;
+  const expected = regional ? PLANET_VERSIONS : planet ? MASSIVE_V15 : preVillage ? { ...VERSIONS, schema: versions.schema, rules: versions.rules } : VERSIONS;
   for (const [key, v] of Object.entries(expected)) {
     if (versions[key] !== v) throw new Error(`Incompatible checkpoint ${key} version`);
   }
@@ -310,7 +319,7 @@ export async function decodeSave(text: string): Promise<State> {
   const maxEvents = 1 + 16 * MAX_LIVING * tick + 2 * divine.length;
   const nextEvent = integer(obj.nextEvent, 1, maxEvents, 'event sequence');
   const founderRandomState = integer(obj.founderRandomState, 1, 0xffffffff, 'random state');
-  const grid = await loadGrid(obj.grid, config.size, edits > 0);
+  const grid = await loadGrid(obj.grid, config.size, edits > 0, regional);
   if (!edits && divine.some(act => !grid.terrain[act.tile])) throw new Error('Invalid divine act');
   // Merge by stable ID before validating links. Never allocate by an untrusted ID.
   const records = [...living, ...archive];
@@ -444,6 +453,11 @@ export async function decodeSave(text: string): Promise<State> {
     const tile = event.tile === undefined ? undefined : integer(event.tile, 0, grid.terrain.length - 1, 'event tile');
     if (seq <= previous) throw new Error('Invalid chronicle order');
     previous = seq;
+    if (event.kind==='project') {
+      if (!regional || !agent || tile === undefined) throw new Error('Invalid village project');
+      integer(event.zone,1,zones.length,'project climate');
+      string(event.name,80,'project name');
+    }
     return { ...event, kind: tag(event.kind, eventKinds, 'event kind'), tick: tickAt, seq,
       ...(agent === undefined ? {} : { agent }), ...(tile === undefined ? {} : { tile }) } as WorldEvent;
   });
@@ -485,7 +499,8 @@ export async function decodeSave(text: string): Promise<State> {
       const harvested = integer(v.harvested,0,ledger.regrown.food,'village harvest');
       const lastHarvest = v.lastHarvest === null ? null : integer(v.lastHarvest,founded,tick,'harvest date');
       if (Boolean(harvested)!==(lastHarvest!==null)) throw new Error('Invalid harvest total');
-      return { center, name, founded, houses, farms, roads, harvested, lastHarvest };
+      const materials = regional && v.materials !== undefined ? integer(v.materials,1,PROJECT_COST,'project progress') : undefined;
+      return { center, name, founded, houses, farms, roads, harvested, lastHarvest, ...(materials ? { materials } : {}) };
     });
     if (state.villages.reduce((n,v)=>n+v.harvested,0)>ledger.regrown.food) throw new Error('Invalid total crop yield');
   }

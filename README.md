@@ -2,6 +2,22 @@
 
 Civilization Zero starts with 100 autonomous people on four continents. You can watch families and villages grow, follow a named person or take control of the landscape. Food and water are finite. The simulation accounts for every unit gained, transferred, consumed, stolen or lost.
 
+## Phase 6A.2 · Continental ecosystems
+
+Open **Atlas → Resources** and select a sample to explore a continent. **Find a deposit** centers the camera on a tile that still has supplies. For an island, visit it under **Regions** first. On the People layer, zoom in to see native trees, fruit, wildlife and material deposits. The weather panel follows the local climate when you zoom in. Sky previews are visual.
+
+| Continent | Habitat | Forage, timber and wildlife | Local project |
+|---|---|---|---|
+| Avelor | Temperate woods | Wild apples, oak and deer | Clay cisterns speed up dry fields. |
+| Thalara | Alpine taiga | Cloudberries, spruce and moose | Iron sickles add up to two food per harvest. |
+| Koru | Rainforest | Mangoes, teak and tapirs | An herb garden halves recovery time for nearby sick residents. |
+| Serevan | Desert oases | Dates, acacia and gazelles | Rock salt preserves meals, relieving 40 more hunger nearby. |
+| Meridia | Volcanic hills | Figs, juniper and ibex | Obsidian tools let local foragers gather one more food per action. |
+
+Check **Villages** for project progress. During daylight, adults can walk to nearby deposits and spend five units in total on a permanent local improvement. To help, possess an adult, walk onto a deposit within six land steps of the founding house and use **Gather**. Regional materials run out. Forage and trees can regrow. All twelve islands have their own local stocks.
+
+New games use version 16. Older imports keep their original terrain, resources and simulation rules. Start a new Massive world to explore the ecosystems.
+
 ## Phase 6A.1 · Massive world
 
 The game opens paused on Day 1 in Eldermere. **Worlds → New Massive world** restarts the same 2,048 × 2,048 map with 100 founders and a living population limit of 512. Save first to keep the current world. Older imported saves keep their own maps and rules.
@@ -31,7 +47,7 @@ Loading a save resumes at its saved hour.
 
 Use **Villages** to visit named settlements, see nearby people and food harvested, or jump to individual fields and building sites. Choose **Map** and tap a settlement name to visit it. Watch foundations become timber frames, rafters and finished cottages. Larger settlements raise a pennant and add a clock. The founding house links to homes and fields by roads.
 
-In God mode, choose **Plant field** and tap a green plus on the map. Use **Undo** to reverse an intervention. Wet plots ripen faster. Nearby adults harvest ripe fields and leave surplus food on the land. Crops pause in winter.
+In God mode, choose **Plant field** and tap a green plus on the map. Use **Undo** to reverse an intervention. Wet plots ripen faster. Nearby adults harvest ripe fields and leave surplus food on the land. Winter pauses crops in cold climates and on classic maps.
 
 ## Phase 5A · Living humans
 
@@ -55,7 +71,7 @@ Select **Lineage** to compare cohorts. Under **Follow a person**, select a gener
 
 Choose **Towns** for claimed land, tap unoccupied land to zoom and inspect local stocks, and use the **Fit world** crosshair to return to the map. The Weather button toggles decorative clouds, rain and snow. Seasonal terrain, elevation, paths and settlement claims come from the engine. Cosmetic weather never changes resources. The **Rain** intervention still affects real water stocks.
 
-This build reads checkpoints from versions 10 through 15. Massive uses version 15. Older worlds retain their original simulation history and begin growing settlements after the saved hour. Use a version 9 release for version 9 saves. The archive grows with population history and portable saves are limited to 16 MiB. Survival over many generations depends on local conditions.
+This build reads checkpoints from versions 10 through 16. The first Massive maps use version 15. Older worlds retain their original simulation history and begin growing settlements after the saved hour. Use a version 9 release for version 9 saves. The archive grows with population history and portable saves are limited to 16 MiB. Survival over many generations depends on local conditions.
 
 ## Run it
 

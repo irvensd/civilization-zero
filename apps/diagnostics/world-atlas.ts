@@ -1,3 +1,6 @@
+import { ResourceGuide } from './resource-guide.ts';
+import { ecosystems } from '../../packages/sim-core/ecosystems.ts';
+import { accents, material } from './nature.ts';
 import { geography, oceanAt, oceans } from '../../packages/sim-core/geography.ts';
 import type { Geography, Landmass as Region } from '../../packages/sim-core/geography.ts';
 import { MASSIVE } from '../../packages/sim-core/model.ts';
@@ -30,14 +33,18 @@ function silhouette(region:Region,geo:Geography,terrain:Uint8Array,color:string)
 }
 
 export class WorldAtlas {
+  readonly guide = new ResourceGuide();
   #geo?:Geography;
+  #biomes?:Uint8Array;
   #rows=new Map<number,{button:HTMLButtonElement;count:HTMLElement}>();
   #residents=new Map<number,number[]>();
   #hits:Target[]=[];
   visit?:(tile:number)=>void;
 
   update(world:Snapshot) {
+    this.#biomes=world.biome;
     if(world.size!==MASSIVE) {
+      this.guide.update(world);
       this.#geo=undefined;
       this.#rows.clear();
       this.#hits=[];
@@ -57,13 +64,22 @@ export class WorldAtlas {
         button.type='button';
         button.dataset.region=region.name;
         title.textContent=region.name;
-        button.append(silhouette(region,this.#geo!,world.terrain!,colors[i%colors.length]),title,count,icon('ChevronRight'));
+        const zone=world.biome?.[region.tile];
+        const caption=document.createElement('div');
+        caption.append(title);
+        if (zone) {
+          const text=document.createElement('small');
+          text.textContent=ecosystems[zone].name;
+          caption.append(text);
+        }
+        button.append(silhouette(region,this.#geo!,world.terrain!,zone ? accents[zone] : colors[i%colors.length]),caption,count,icon('ChevronRight'));
         button.onclick=()=>this.visit?.(this.#destination(region));
         this.#rows.set(region.id,{button,count});
         (region.continent?main:isles).append(button);
       });
     }
     if(!this.#geo) return;
+    this.guide.update(world,this.#geo);
     this.#residents.clear();
     for(const person of world.people) {
       if(person.death) continue;
@@ -89,6 +105,7 @@ export class WorldAtlas {
     return !ids || !!ids[a] && ids[a]===ids[b];
   }
   highlight(tile:number|null) {
+    this.guide.highlight(tile);
     if(!this.#geo) return;
     const id=tile===null?0:this.#geo.ids[tile];
     for(const [key,{button}] of this.#rows) {
@@ -124,7 +141,17 @@ export class WorldAtlas {
     for(const region of this.#geo.byId.values()) {
       if(!region.continent && scale<.47) continue;
       const hit=label(region.name,region.tile,region.continent?'continent':'island',this.#destination(region));
-      if(hit) this.#hits.push(hit);
+      if(hit) {
+        if (this.guide.active && region.continent && this.#biomes) {
+          const [x,y]=at(region.tile), r=(small?10:14)*ratio;
+          const zone=this.#biomes[region.tile];
+          c.fillStyle='#102535'; c.strokeStyle=accents[zone];c.lineWidth=ratio;
+          c.beginPath();c.arc(x,y-2*r,r,0,2*Math.PI);c.fill();c.stroke();
+          material(c,zone,x,y-1.86*r,r*1.55);
+          hit.top=y-3*r;
+        }
+        this.#hits.push(hit);
+      }
     }
     for(const o of oceans) {
       const tile=o.y*MASSIVE+o.x;

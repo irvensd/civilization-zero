@@ -1,3 +1,4 @@
+import { ecosystems } from '../../packages/sim-core/ecosystems.ts';
 import type { Environment } from './landscape.ts';
 import type { Snapshot } from './protocol.ts';
 import type { Village } from '../../packages/sim-core/villages.ts';
@@ -145,6 +146,7 @@ function cottage(c:Context,wood:number,roof:string[],hall:number,night:boolean) 
 
 export function drawSettlements(c:Context,world:Snapshot,at:(tile:number)=>Point,u:number,env:Environment) {
   const night=env.darkness>.2, winter=env.season==='winter';
+  const frosty=(t:number)=>winter && ecosystems[world.biome?.[t]??0]?.frost!==false;
   const visible=([x,y]:Point)=>x>=-u && y>=-u && x<c.canvas.width+u && y<c.canvas.height+u;
   const villages=world.villages??[];
   const halls=new Map<number,Village>(villages.map(v=>[v.center,v]));
@@ -170,7 +172,7 @@ export function drawSettlements(c:Context,world:Snapshot,at:(tile:number)=>Point
   for(const v of villages) for(const f of v.farms) if(visible(at(f.tile)) && u>5)
     stamp(f.tile,()=>{
       field(c,f.growth);
-      if(winter) {c.fillStyle='#e0f1fcca';c.fillRect(-30,-28,60,52);}
+      if(frosty(f.tile)) {c.fillStyle='#e0f1fcca';c.fillRect(-30,-28,60,52);}
     });
   const {dot,rect}=brushes(c);
   for(const site of world.shelters) {
@@ -184,7 +186,7 @@ export function drawSettlements(c:Context,world:Snapshot,at:(tile:number)=>Point
     const roof=roofs[hall>=2?0:site.tile%roofs.length];
     stamp(site.tile,()=>{
       cottage(c,site.completed===null?site.wood:4,roof,hall,night);
-      if(winter && site.completed!==null) {
+      if(frosty(site.tile) && site.completed!==null) {
         const {path,dot}=brushes(c);
         path('#b6d4e5',0,-10,-33,15,-33,32,-10,8,-10);
         path('#f6ffff',0,-10,-33,14,-33,28,-16,5,-16);

@@ -1,3 +1,4 @@
+import { ecosystems } from '../../packages/sim-core/ecosystems.ts';
 import { HOURS_PER_DAY } from '../../packages/sim-core/model.ts';
 import type { Agent, Religion, WorldEvent } from '../../packages/sim-core/model.ts';
 
@@ -71,6 +72,7 @@ export function describe(event: WorldEvent, people: readonly Person[], religions
     case 'birth': return `${when}: ${name(event.agent)} was born to ${namesOf(people, event.parents).join(' and ')}.`;
     case 'death': return `${when}: ${name(event.agent)} died of ${cause(event.cause)}.`;
     case 'family-formed': return `${when}: ${name(event.agent)} and ${name(event.partner)} formed a household.`;
+    case 'project': return when + ' · ' + name(event.agent) + ' finished the ' + ecosystems[event.zone].project.toLowerCase() + ' at ' + event.name + '.';
     case 'village-growth': return when + ' · ' + event.name + ' grew to ' + event.houses + (event.houses === 1 ? ' home.' : ' homes.');
     case 'harvest': return when + ' · ' + event.name + ' harvested ' + event.food + ' food.';
     case 'shelter-built': return `${when}: ${event.builders.length} people finished a shelter together.`;

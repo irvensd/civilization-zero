@@ -1,3 +1,4 @@
+import { ecosystems } from '../../packages/sim-core/ecosystems.ts';
 import { seasonAt } from '../../packages/sim-core/model.ts';
 import type { Season } from '../../packages/sim-core/model.ts';
 import type { Atlas } from './atlas.ts';
@@ -20,7 +21,7 @@ export function skyPanel(atlas:Atlas,redraw:()=>void,showLandscape:()=>void) {
     const {sunrise,sunset}=environment(seed,summary,{season:pickSeason});
     const hours:Record<string,number>={Dawn:sunrise,Noon:12,Dusk:sunset,Night:23};
     atlas.climate={season:pickSeason,weather:weather.value as Weather || undefined,hour:hours[light.value]};
-    const env=environment(seed,summary,atlas.climate);
+    const env=environment(seed,summary,atlas.climate,atlas.localZone);
     const symbol=env.weather==='Rain'?'CloudRain':env.weather==='Snow'?'Snowflake':
       env.weather==='Clouds'?'Cloud':env.phase==='Night'?'Moon':env.phase==='Dawn'?'Sunrise':env.phase==='Dusk'?'Sunset':'Sun';
     if(button.dataset.symbol!==symbol) {
@@ -33,10 +34,11 @@ export function skyPanel(atlas:Atlas,redraw:()=>void,showLandscape:()=>void) {
     button.title=env.weather+' · '+env.phase+' · '+env.season+' — Weather and lighting';
     live.hidden=!preview;
     const next=12*(1+Math.floor(summary.tick/12));
-    const forecast=sky(seed,{tick:next,season:seasonAt(next)});
-    const now=environment(seed,summary);
-    get('forecast').textContent='Now · '+now.weather+'  /  '+(next%24?'Noon':'Midnight')+' · '+forecast;
+    const forecast=sky(seed,{tick:next,season:seasonAt(next)},atlas.localZone);
+    const now=environment(seed,summary,{},atlas.localZone);
+    get('forecast').textContent=(ecosystems[atlas.localZone]?.name??'Now')+' · '+now.weather+'  /  '+(next%24?'Noon':'Midnight')+' · '+forecast;
   }
+  atlas.onClimateChange=render;
   function reset() {season.value=light.value=weather.value='';}
   function change() {
     atlas.effects=effects.checked;

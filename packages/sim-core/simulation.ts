@@ -1,3 +1,5 @@
+import { ZONE, dormant, ecosystems, recovery } from './ecosystems.ts';
+import { collectMaterial, hasProject, projectJobs } from './projects.ts';
 import { activeAfter, growVillages, villageWork } from './villages.ts';
 import { directIntent, intervene, readCommand } from './authority.ts';
 import type { GodCommand, Order } from './authority.ts';
@@ -365,9 +367,10 @@ export class Simulation {
       const base = (resource === 'food' ? 10 : 3) * 100 / config.replenishment;
       const cap = resource === 'food' ? grid.foodCap : grid.waterCap;
       for (const tile of this.#recharge[resource]) {
-        if (resource === 'water' && season === 'winter' && !state.tech.includes('fire')) continue;
+        if (resource === 'water' && dormant(grid,tile,season) && !state.tech.includes('fire')) continue;
+        const localGrowth = grid.biome ? recovery(grid.biome[tile],season,resource==='water') : growth;
         const coast = resource === 'water' && grid.terrain[tile] === LAND.coast;
-        const period = Math.max(1, Math.ceil(base * growth * (resource === 'food' ? 1 + grid.soil[tile] / 2 : coast ? 0.6 : 1) / 100));
+        const period = Math.max(1, Math.ceil(base * localGrowth * (resource === 'food' ? 1 + grid.soil[tile] / 2 : coast ? 0.6 : 1) / 100));
         if ((tick + tile) % period !== 0) continue;
         grid[resource][tile]++;
         ledger.regrown[resource]++;
@@ -375,8 +378,10 @@ export class Simulation {
       }
     }
     if (tick % HOURS_PER_DAY === 3) this.#restSoil(tick);
-    if (season !== 'winter') for (const tile of this.#wood) {
-      const period = grid.terrain[tile] === LAND.forest ? 240 : 480;
+    for (const tile of this.#wood) {
+      if (dormant(grid,tile,season)) continue;
+      const days = grid.biome ? ecosystems[grid.biome[tile]].woodDays : 10;
+      const period = days * HOURS_PER_DAY * (grid.terrain[tile] === LAND.forest ? 1 : 2);
       if ((tick + tile) % period !== 0) continue;
       grid.wood[tile]++;
       ledger.woodRegrown++;
@@ -392,7 +397,8 @@ export class Simulation {
       if (state.god?.needs) { observe(state, agent, tick, emit); continue; }
       const child = ageAt(agent, tick) < ADULT_AGE;
       agent.hunger = Math.min(MAX_DEBT, agent.hunger + (child ? 8 : 11));
-      agent.thirst = Math.min(MAX_DEBT, agent.thirst + (child ? 12 : 16));
+      const heat = grid.biome?.[agent.tile] === ZONE.desert && season === 'summer' ? 4 : 0;
+      agent.thirst = Math.min(MAX_DEBT, agent.thirst + (child ? 12 : 16) + heat);
       agent.fatigue = Math.min(MAX_DEBT, agent.fatigue + 6);
       observe(state, agent, tick, emit);
     }
@@ -400,6 +406,7 @@ export class Simulation {
     const starters = tick > activeAfter(state) ? new Set(state.shelters.map(s=>s.builders[0])) : null;
     const plots = new Set(state.villages?.flatMap(v=>v.farms.map(f=>f.tile)));
     const villageJobs = villageWork(state, this.#sites, tick);
+    projectJobs(state, viability, tick, villageJobs);
     const market = marketIndex(state.businesses), owners = ownerIndex(state.businesses);
     for (const agent of viability) {
       if (state.god?.controlled === agent.id) {
@@ -431,7 +438,7 @@ export class Simulation {
       if (applied) {
         const kind = grid.terrain[to];
         const base = kind === LAND.highland ? 7 : 3;
-        if (!state.god?.needs) agent.fatigue = Math.min(MAX_DEBT, agent.fatigue + Math.max(1, base - grid.paths[to]) + (seasonAt(tick) === 'winter' ? 2 : 0));
+        if (!state.god?.needs) agent.fatigue = Math.min(MAX_DEBT, agent.fatigue + Math.max(1, base - grid.paths[to]) + (dormant(grid,to,season) ? 2 : 0));
         if (grid.paths[to] < PATH_LIMIT) grid.paths[to]++;
         agent.tile = to;
       }
@@ -446,10 +453,11 @@ export class Simulation {
       const resource = choice.resource;
       let applied = true;
       if (choice.kind === 'gather' && resource) {
-        const take = state.tech.includes('toolmaking') ? 2 : 1;
+        const tools = resource === 'food' && hasProject(state,agent.tile,ZONE.volcanic);
+        const take = (state.tech.includes('toolmaking') ? 2 : 1) + Number(tools);
         const room = LOAD_LIMIT - agent[resource];
         const fromLand = Math.min(take, grid[resource][agent.tile], room);
-        const fromGame = fromLand === 0 && resource === 'food' && room > 0 ? Math.min(take, grid.game[agent.tile], room) : 0;
+        const fromGame = fromLand === 0 && resource === 'food' && room > 0 ? Math.min(take - Number(tools), grid.game[agent.tile], room) : 0;
         applied = fromLand > 0 || fromGame > 0;
         if (fromLand) {
           grid[resource][agent.tile] -= fromLand;
@@ -471,7 +479,8 @@ export class Simulation {
           agent[resource]--;
           ledger.consumed[resource]++;
           const need = resource === 'food' ? 'hunger' : 'thirst';
-          agent[need] = Math.max(0, agent[need] - RELIEF[resource]);
+          const preserved = resource === 'food' && hasProject(state,agent.tile,ZONE.desert);
+          agent[need] = Math.max(0, agent[need] - RELIEF[resource] - (preserved ? 40 : 0));
         }
       } else if (choice.kind === 'share' && resource) {
         const other = agents[(choice.target ?? 0) - 1];
@@ -486,6 +495,8 @@ export class Simulation {
         applied = Boolean(other) && fight(state, agent, other, choice, tick, wounded, emit);
       } else if (MARKET_ACTIONS.has(choice.kind)) {
         applied = marketAction(state, agent, choice, tick, emit);
+      } else if (choice.kind === 'extract') {
+        applied = collectMaterial(state,agent,tick,emit);
       } else if (choice.kind === 'collect-wood') {
         applied = agent.wood === 0 && grid.wood[agent.tile] > 0;
         if (applied) {
@@ -512,7 +523,10 @@ export class Simulation {
       const damage = (hungry ? 18 : 0) + (thirsty ? 32 : 0) + (agent.fatigue >= 900 ? 4 : 0) + illness;
       if (damage) agent.health = Math.max(0, agent.health - damage);
       else if (agent.hunger < 360 && agent.thirst < 360 && agent.fatigue < 400) agent.health = Math.min(MAX_HEALTH, agent.health + 12);
-      if (agent.sick && !--agent.sick) agent.severity = 0;
+      if (agent.sick) {
+        agent.sick = Math.max(0,agent.sick - (hasProject(state,agent.tile,ZONE.rainforest) ? 2 : 1));
+        if (!agent.sick) agent.severity = 0;
+      }
       const violent = wounded.has(agent.id);
       // Exhaustion can compound other harm, but is not independently fatal under these rules.
       if (!agent.health && !hungry && !thirsty && !illness && !violent) agent.health = 1;
@@ -547,7 +561,7 @@ export class Simulation {
 
   /** Re-executes a deterministic world from its configuration and re-applies logged divine acts. */
   static replayFor(target: State, until: number): Simulation {
-    const sim = new Simulation(generate(resolveConfig(target.config)));
+    const sim = new Simulation(generate(resolveConfig(target.config), !!target.grid.biome));
     sim.#replayUntil(target, until);
     return sim;
   }

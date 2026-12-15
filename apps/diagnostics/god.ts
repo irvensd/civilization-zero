@@ -1,3 +1,4 @@
+import { ecosystems } from '../../packages/sim-core/ecosystems.ts';
 import { MASSIVE } from '../../packages/sim-core/model.ts';
 import { brushArea, TRAITS } from '../../packages/sim-core/authority.ts';
 import type { Brush, GodCommand, Order, Trait } from '../../packages/sim-core/authority.ts';
@@ -127,6 +128,10 @@ export function godTools(host: Host) {
     button('revive').hidden = !person?.death;
     get('gifts').hidden = !person || !!person.death;
     get('orders').hidden = !possessing;
+    const zone = person && world?.biome?.[person.tile];
+    button('extract').hidden = !zone;
+    button('extract').textContent = 'Gather ' + (zone ? ecosystems[zone].material.toLowerCase() : 'material');
+    button('extract').disabled = locked || !person || !world?.deposit?.[person.tile];
     for (const b of gifts) if (b.dataset.gift === 'immortal') press(b, !!person && !!world?.god?.immortal.includes(person.id));
     press(button('teleport'), target === 'teleport');
     press(button('walk'), target === 'walk' || walking !== null);

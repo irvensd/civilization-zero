@@ -1,8 +1,18 @@
-# Survival, community and faith model · rules v14 and v15
+# Survival, community and faith model · rules v14–16
 
 ## Overview
 
 The kernel tests whether local behavioral rules produce observable survival and failure. It is not a historical or physiological reconstruction. The simulation uses integer quantities, a bounded grid and one authoritative tick counter. One tick represents one hour; a calendar year is 365 days. Movement is one cardinal tile per tick; ocean is impassable and more than one agent can occupy a land tile.
+
+## Regional resources and climate
+
+Version 16 uses generator 11. The generator keeps the Massive coastline and assigns each connected landmass its native climate. Local moisture and elevation then determine forest cover, terrain, wild food, springs and initial wildlife. The regional names for forage, timber and game use the existing food, wood and wildlife stocks. Each land tile also has a climate ID and a separate finite material stock of zero to eight units. A new dry tile inherits the nearest regional climate. Submerging a tile clears its deposit. Joining landmasses preserves their existing climates.
+
+Apple regrowth peaks in autumn. The taiga has slow-growing food and timber. Temperate woods and taiga pause farming and timber growth during winter. Their springs freeze until fire is known. Tropical forests, desert oases and volcanic hills continue producing year-round. A desert summer adds four thirst per hour. The visual sky and manual weather previews do not change the simulation clock or stocks.
+
+Between 06:00 and 18:00 each unfinished settlement may offer a gathering job to a nearby healthy, supplied adult. A deposit must share its climate and be reachable within six cardinal steps of the center. The worker walks there and spends a turn extracting one unit on the tile. The nearest eligible worker is chosen by distance, with resident ID breaking ties. A successful extraction credits one eligible village. After five units the village has a permanent improvement. Residents can assist under direct control. Finished projects appear in the Chronicle. Cutting a land route prevents work and local bonuses across the new channel.
+
+Version 16 includes the climate and material layers in the compressed save and digest. Village progress and the individual extraction decisions survive replay. Version 15 stays on its original generator, preserving already settled worlds.
 
 ## Massive geography
 
