@@ -182,3 +182,24 @@
   .conditions:has(.preview) #state{display:none}
   #weather{gap:3px}
 }
+
+#locate{touch-action:none}
+#return-focus{background:#e5bf5933;color:var(--gold);border:1px solid #ffda7755}
+#return-focus:hover{background:#e5bf5955}
+#inspect #return-focus svg{width:18px;height:18px}
+#inspect #tile-info{min-width:0}
+#inspect button{flex-shrink:0}
+
+#cinema{color:var(--gold);border-bottom:1px solid var(--line)}
+body.cinematic main{height:100dvh}
+body.cinematic .ocean{right:0}
+body.cinematic #map{mask-image:none}
+body.cinematic .bar{position:fixed;left:50%;transform:translateX(-50%);bottom:max(16px,env(safe-area-inset-bottom));height:48px;display:flex;width:max-content;background:#0c1d2cda;border:1px solid var(--brass);border-radius:18px;padding:5px 13px}
+body.cinematic .bar .clock{border:0;gap:12px}
+body.cinematic .bar .playback{padding-left:10px}
+body.cinematic #play{width:28px;height:28px}
+body.cinematic #calendar{pointer-events:none}
+body.cinematic .bar :is(h1,.tools,#skip,.speeds), body.cinematic :is(#journal,#mobile-panel,.map-tools,.conditions,#social-controls,#inspect,#hover-info,#locate,.navigator,.authority,#life-tools,.zoom button:not(#cinema)){display:none}
+body.cinematic .ocean .zoom{bottom:max(16px,env(safe-area-inset-bottom));right:12px}
+body.cinematic .ocean:after{display:none}
+body.cinematic #cinema{border:none;height:36px;width:36px}

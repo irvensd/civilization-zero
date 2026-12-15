@@ -2,6 +2,12 @@
 
 Civilization Zero starts with a deterministic, headless survival engine. One hundred autonomous founders explore a seeded mainland and try to stay alive on an island of 128, 256 or 512 squares. Food and water are finite, needs accrue every simulated hour, and the engine accounts for every unit gained, transferred, consumed, stolen or lost. People form households, open small stalls, fall ill, fight over scarce supplies, choose leaders, hold the faiths they arrived with and invent new ones. There are no scripted events or hidden supplies.
 
+## Phase 5D · Camera and animation polish
+
+Scroll over a map location or pinch with two fingers to zoom. Drag the map or the minimap to look around while keeping a resident selected. Press **F** or tap the gold crosshair to return. **0** fits the island. Use **H** or the telescope for cinematic view, where the clock and Play button stay available. Tap a person to follow them and use **Esc** or the close button to exit.
+
+Walking blends between outdoor and doorstep positions. New homes, harvests and divine signs briefly light up on the map. Reduced motion skips the camera transitions and event effects. Drag updates share a single animation frame, and following a stationary resident keeps the background still as other people move.
+
 ## Phase 5C · Living environment
 
 The **weather indicator** in the upper left shows the current sky or time of day. Open it for the next half-day forecast. Preview clear skies, clouds, rain or snow in any season and light, then choose **Use live sky** to follow the island clock. A preview only changes the view. The simulation continues if you leave it playing. Previews reset on world changes and history navigation.

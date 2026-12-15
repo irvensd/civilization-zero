@@ -284,6 +284,8 @@ export function godTools(host: Host) {
   return {
     get targeting() { return !!(brush || target || walking !== null); },
     get painting() { return !!brush; },
+    get stroking() { return !!stroke; },
+    abortStroke:wipe,
     controls(disabled: boolean) { locked = disabled; render(); },
     refresh: render,
     cancel() { clear(); render(); },

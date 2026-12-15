@@ -149,6 +149,11 @@ export class Crowd {
   #from = new Map<number,number>();
   #faces = new Map<number,number>();
   #hits: PickTarget[] = [];
+  #layout=new Map<number,{offset:number;scale:number;door:number}>();
+  #previous=new Map<number,{offset:number;scale:number;door:number}>();
+  #people:PersonView[]=[];
+  #looks=new Map<number,ReturnType<typeof appearance>>();
+  moving(id:number|null) {return id!==null && this.travelling && this.#from.has(id);}
   duration = 400;
   #progress = 1;
   get travelling() { return this.#progress < 1; }
@@ -157,6 +162,20 @@ export class Crowd {
       const old = this.#last;
       this.#last = world;
       this.#since = time;
+      this.#previous=this.#layout;
+      this.#layout=new Map();
+      this.#people=world.people.filter(a=>!a.death);
+      this.#looks.clear();
+      const buildings=new Set(world.shelters?.map(s=>s.tile));
+      const groups=new Map<number,number>(), seen=new Map<number,number>();
+      for(const a of this.#people) groups.set(a.tile,(groups.get(a.tile)??0)+1);
+      for(const a of this.#people) {
+        const n=groups.get(a.tile)!,index=seen.get(a.tile)??0;
+        seen.set(a.tile,index+1);
+        const door=buildings.has(a.tile);
+        this.#layout.set(a.id,{offset:n>1?(index/(n-1)-.5)*.78:0,
+          scale:(door?.76:1)*(n>1?.79:1),door:door?.29:0});
+      }
       this.#from.clear();
       if (world.fresh) this.#faces.clear();
       if (old && !reduced && !world.fresh && world.viewing === null && old.viewing === null && world.summary.tick === old.summary.tick+1) {
@@ -164,6 +183,8 @@ export class Crowd {
           const prev = old.people[a.id-1];
           if (!prev || a.death || prev.tile === a.tile) continue;
           const dx = a.tile%world.size - prev.tile%world.size;
+          const dy=Math.floor(a.tile/world.size)-Math.floor(prev.tile/world.size);
+          if(Math.abs(dx)+Math.abs(dy)!==1 || prev.death) continue;
           if (dx) this.#faces.set(a.id, Math.sign(dx));
           this.#from.set(a.id,prev.tile);
         }
@@ -192,32 +213,32 @@ export class Crowd {
   }
 
   paint(ctx: CanvasRenderingContext2D, world: World, at:(tile:number)=>Point, unit:number, ratio:number,
-    selected:number|null, clock:number, names:boolean) {
+    selected:number|null, clock:number, names:boolean, scenic=false) {
     this.#hits = [];
     const size = Math.min(62*ratio, Math.max(14*ratio,unit*.84));
-    const buildings=new Set(world.shelters.map(s=>s.tile));
-    const groups = new Map<number,number>();
-    const people = world.people.filter(a=>!a.death);
-    for (const a of people) groups.set(a.tile,(groups.get(a.tile)??0)+1);
-    const seen = new Map<number,number>();
     const actors = [];
-    for (const a of people) {
+    for (const a of this.#people) {
       const [cx,cy] = this.position(a,at);
       if (cx < -size || cy < -size || cx > ctx.canvas.width+size || cy > ctx.canvas.height+size) continue;
-      const n = groups.get(a.tile)!, index = seen.get(a.tile) ?? 0;
-      seen.set(a.tile,index+1);
       const focus = a.id === selected, crown = a.id === world.god?.controlled;
-      const look = appearance(world.seed,a,world.summary.tick);
-      const doorstep=buildings.has(a.tile);
-      const h = size * look.height * (doorstep && !focus ? .76 : 1) * (n>1 && !focus ? .79 : 1);
-      const x = cx + (n>1 ? (index/(n-1)-.5)*size*.78 : 0);
-      const y = cy + h*.43 + (doorstep ? unit*.29 : 0);
+      let look=this.#looks.get(a.id);
+      if(!look) {
+        look=appearance(world.seed,a,world.summary.tick);
+        this.#looks.set(a.id,look);
+      }
+      const layout=this.#layout.get(a.id)!;
+      const last=this.#previous.get(a.id)??layout;
+      const p=this.#progress;
+      const h=size*look.height*(focus?1:last.scale+(layout.scale-last.scale)*p);
+      const x=cx+(last.offset+(layout.offset-last.offset)*p)*size;
+      const y=cy+h*.43+(last.door+(layout.door-last.door)*p)*unit;
       actors.push({a,x,y,h,look,focus,crown,priority:focus?2:crown?1:0});
     }
     actors.sort((a,b)=>a.priority-b.priority || a.y-b.y);
     for (const {a,x,y,h,look,focus,crown} of actors) {
       if (focus || crown) {
-        ctx.beginPath();ctx.ellipse(x,y,h*.45,h*.15,0,0,tau);
+        const pulse=1+.065*Math.sin(clock*4);
+        ctx.beginPath();ctx.ellipse(x,y,h*.45*pulse,h*.15*pulse,0,0,tau);
         ctx.fillStyle='#ffcd5755';ctx.fill();ctx.strokeStyle='#fff2ad';ctx.lineWidth=2*ratio;ctx.stroke();
       }
       const face = this.#faces.get(a.id) ?? (a.id%2?1:-1);
@@ -231,6 +252,7 @@ export class Crowd {
       }
     }
 
+    if(scenic) return;
     const labels: {left:number;right:number;y:number}[] = [];
     for (const {a,x,y,h,priority,crown} of actors.reverse()) {
       if (!priority && (!names || unit<43*ratio)) continue;

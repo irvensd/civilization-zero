@@ -6,6 +6,7 @@ import { human, appearance, activity } from './humans.ts';
 import credits from './credits.txt?raw';
 import { cover, decorate, icon } from './art.ts';
 import { profile, strongest } from './relationships.ts';
+import { navigation } from './navigation.ts';
 import { skyPanel } from './sky-panel.ts';
 import { ageAt, HOURS_PER_DAY, HOURS_PER_YEAR } from '../../packages/sim-core/model.ts';
 import type { WorldEvent } from '../../packages/sim-core/model.ts';
@@ -147,7 +148,12 @@ function playStep() {
     request({ command:'advance', ticks:1 });
   }
 }
+let dirty=false;
 function redraw() {
+  dirty=true;
+  scheduleFrame();
+}
+function renderMap() {
   if (!world) return;
   get('social-controls').hidden = layer !== 'bonds';
   if (layer === 'bonds') {
@@ -160,7 +166,7 @@ function redraw() {
   atlas.draw(world, layer, following, place, trails, zoom);
   get('camera').lastChild!.textContent = zoom === 'whole' ? 'Meet people' : 'Island view';
   get('show-names').hidden = !atlas.showingPeople;
-  scheduleFrame();
+  get('return-focus').hidden=!atlas.detached && zoom!=='whole';
   get('locate').hidden = zoom === 'whole';
   if (zoom !== 'whole') atlas.locator(get<HTMLCanvasElement>('mini'));
   overview.disabled = following === null && place === null && zoom === 'whole';
@@ -174,21 +180,37 @@ function redraw() {
 }
 let frame = 0, lastFrame = 0;
 function scheduleFrame() {
-  if (frame || !atlas.animated || atlas.reduced || !world || world.viewing !== null) return;
-  frame = requestAnimationFrame(now => {
-    frame = 0;
-    if (!world || !atlas.animated) return;
-    if (now - lastFrame >= 30) {
-      lastFrame = now;
-      if (following !== null && atlas.crowd.travelling) atlas.draw(world,layer,following,place,trails,zoom);
-      else atlas.animate(now);
+  if (frame || !world || document.hidden) return;
+  const motion=!atlas.reduced && world.viewing===null;
+  if(!dirty && !(motion && (atlas.animated || atlas.camera.moving))) return;
+  frame=requestAnimationFrame(now=>{
+    frame=0;
+    if(!world) return;
+    if(dirty) {
+      dirty=false;
+      renderMap();
+      lastFrame=now;
+    } else if(atlas.camera.moving || now-lastFrame>=30) {
+      lastFrame=now;
+      if(atlas.camera.moving || atlas.tracking) {
+        atlas.draw(world,layer,following,place,trails,zoom);
+        get('show-names').hidden=!atlas.showingPeople;
+        if(zoom!=='whole') atlas.locator(get<HTMLCanvasElement>('mini'));
+      } else atlas.animate(now);
     }
     scheduleFrame();
   });
 }
-function setZoom(next: Zoom) {
-  zoom = next;
-  if (zoom === 'whole') atlas.reset();
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden) {cancelAnimationFrame(frame);frame=0;}
+  else redraw();
+});
+function setZoom(next:Zoom) {
+  if(!nav.pinching) {
+    atlas.camera.ease(next==='whole' || zoom==='whole'?330:215);
+    if(next==='whole') atlas.reset();
+  }
+  zoom=next;
   redraw();
 }
 function setLayer(next: Layer) {
@@ -201,8 +223,12 @@ function setLayer(next: Layer) {
 }
 function follow(id: number | null) {
   if (id !== null && !world?.people[id - 1]) return;
+  if(id!==null || zoom==='whole') { atlas.reset();atlas.camera.ease(300); }
+  else if(atlas.camera.view) {
+    const {x,y}=atlas.camera.view;
+    atlas.center(x,y);
+  }
   following = id;
-  atlas.reset();
   place = null;
   picker.value = id === null ? '' : String(id);
   familyKey = '';
@@ -356,7 +382,7 @@ function renderNews(force = false) {
     button.type = 'button'; date.textContent = `Day ${Math.floor(event.tick / HOURS_PER_DAY) + 1} · Show on map`;
     button.append(date, headline(event)); row.append(button); events.append(row);
     button.addEventListener('click', () => {
-      following = null; picker.value = ''; place = event.tile;
+      atlas.reset();following = null; picker.value = ''; place = event.tile;
       redraw(); renderPerson();
       setZoom('close'); hideMobile();
       overview.focus({ preventScroll: true });
@@ -696,7 +722,7 @@ document.addEventListener('visibilitychange', () => {
 function visit(tile:number) {
   if(!world) return;
   tools.cancel();
-  follow(null); place=tile;
+  follow(null);atlas.reset();place=tile;
   panel.update(world,tile);
   setLayer('people');setZoom('street');hideMobile();
 }
@@ -733,27 +759,45 @@ get('camera').onclick = () => {
   if (a) { follow(a.id); setLayer('people'); setZoom('street'); if (!phone.matches) page('characters'); }
 };
 overview.addEventListener('click', () => { follow(null); setZoom('whole'); });
+const cinema=get('cinema');
+function cinematic(on:boolean) {
+  if(!world) return;
+  tools.cancel();skies.close();hideMobile();
+  atlas.scenic=on;
+  atlas.editing=!on && !get('tools-terrain').hidden;
+  document.body.classList.toggle('cinematic',on);
+  cinema.setAttribute('aria-pressed',String(on));
+  cinema.title=on?'Exit cinematic view (H)':'Cinematic view (H)';
+  cinema.setAttribute('aria-label',cinema.title);
+  cinema.replaceChildren(icon(on?'X':'Telescope'));
+  if(on) setLayer('people');
+  atlas.camera.ease(240);
+  redraw();
+  cinema.blur();
+}
+cinema.onclick=()=>cinematic(!atlas.scenic);
 const skies=skyPanel(atlas,redraw,()=>{
   if(layer!=='people' && layer!=='lands') { tools.cancel();setLayer('people'); }
 });
 atlas.canvas.addEventListener('click', event => {
   if (!world) return;
   if (busy && tools.targeting) return;
-  if (dragged) { dragged = false; return; }
+  if (nav.dragged) return;
   if (tools.click(event)) return;
   const center=atlas.findSettlement(event);
-  if(center!==undefined) { visit(center);page('villages',!phone.matches);return; }
+  if(center!==undefined) { visit(center);if(!atlas.scenic) page('villages',!phone.matches);return; }
   const id = atlas.findPerson(event, world);
   if (id !== null) {
     follow(id);
+    if(atlas.scenic) { setZoom('street');return; }
     if (!tools.activatePerson()) { setZoom('street'); page('characters'); }
     else if (!phone.matches && !document.body.classList.contains('collapsed')) page('characters');
     return;
   }
   const tile = atlas.findTile(event);
   if (tile === null) return;
-  if(villageAt(world,tile) || world.shelters.some(s=>s.tile===tile)) { visit(tile); page('villages',!phone.matches); return; }
-  follow(null); place = tile;
+  if(villageAt(world,tile) || world.shelters.some(s=>s.tile===tile)) { visit(tile); if(!atlas.scenic) page('villages',!phone.matches); return; }
+  follow(null);atlas.reset();place = tile;
   setZoom(zoom === 'whole' ? 'close' : zoom);
 });
 for (const button of layerButtons) button.addEventListener('click', () => setLayer(button.dataset.layer as Layer));
@@ -857,7 +901,7 @@ function journal(snapshot: Snapshot) {
     const row=document.createElement('li'), text=document.createElement('button'), date=document.createElement('small');
     date.textContent='Day '+(1+Math.floor(event.tick/HOURS_PER_DAY))+' · '+String(event.tick%24).padStart(2,'0')+':00';
     text.append(headline(event),date);
-    text.onclick=()=>{follow(null);place=event.tile;setZoom('close');hideMobile();};
+    text.onclick=()=>{follow(null);atlas.reset();place=event.tile;setZoom('close');hideMobile();};
     row.append(icon(event.kind==='death'?'Skull':event.kind==='birth'?'Sprout':event.kind==='shelter-built'?'House':
       event.kind==='family-formed'?'Heart':event.kind==='fight'?'TriangleAlert':'ScrollText'),text);
     recent.append(row);
@@ -870,59 +914,18 @@ function journal(snapshot: Snapshot) {
   }
 }
 
-function changeZoom(delta:number, x?:number, y?:number) {
-  if (!world) return;
-  const next=zooms[zooms.indexOf(zoom)+delta];
-  if(!next) return;
-  if (x!==undefined && y!==undefined && following===null && place===null && next!=='whole') {
-    const [u,v]=atlas.point(x,y), box=atlas.canvas.getBoundingClientRect();
-    const [a,b]=atlas.point(box.left+box.width/2,box.top+box.height/2);
-    atlas.center(u+(a-u)/2**delta,v+(b-v)/2**delta);
-  }
-  setZoom(next);
-}
-get('locate').onclick = e => {
-  if (!world) return;
-  if (!e.detail) { overview.click(); return; }
-  const box = get('mini').getBoundingClientRect();
-  follow(null);
-  atlas.center((e.clientX-box.left)*world.size/box.width, (e.clientY-box.top)*world.size/box.height);
-  redraw();
-};
-get('zoom-in').onclick=()=>changeZoom(1);
-get('zoom-out').onclick=()=>changeZoom(-1);
 const hover=get('hover-info');
-let drag: {x:number; y:number; id:number}|null=null, dragged=false, scrolled=0;
-atlas.canvas.onwheel=e=>{
-  e.preventDefault();
-  if (performance.now()-scrolled<120) return;
-  scrolled=performance.now();hover.hidden=true;
-  changeZoom(e.deltaY<0?1:-1,e.clientX,e.clientY);
-};
-atlas.canvas.onpointerdown=e=>{
-  dragged=false;
-  if (!world) return;
-  if (tools.start(e)) { dragged=true; return; }
-  if (e.button!==0 || zoom==='whole') return;
-  drag={x:e.clientX,y:e.clientY,id:e.pointerId};
-  atlas.canvas.setPointerCapture(e.pointerId);
-};
-atlas.canvas.onlostpointercapture=()=>{drag=null;atlas.canvas.classList.remove('dragging');};
-atlas.canvas.onpointerleave=()=>{hover.hidden=true; tools.leave();};
-atlas.canvas.onpointermove=e=>{
-  hover.hidden=true;
-  if (!world) return;
-  if (drag && e.pointerId===drag.id) {
-    const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
-    if (!dragged && Math.hypot(dx,dy)<4) return;
-    if (!dragged) {
-      following=null; place=null; picker.value='';tools.selection();renderPerson();renderStory();
-      atlas.canvas.classList.add('dragging');
-    }
-    dragged=true;atlas.pan(dx,dy);drag.x=e.clientX;drag.y=e.clientY;redraw();return;
-  }
-  if (tools.painting) { tools.move(e); return; }
-  if (e.pointerType!=='mouse') return;
+const nav=navigation({
+  atlas,tools,redraw,zoom:()=>zoom,setZoom,ready:()=>!!world && !!atlas.camera.view,
+  following:()=>following!==null,hover:showHover
+});
+function returnFocus() {
+  if(following===null && place===null) return;
+  atlas.reset();setZoom('street');
+}
+get('return-focus').onclick=returnFocus;
+function showHover(e:PointerEvent) {
+  if(!world || atlas.scenic) return;
   const tile=atlas.findTile(e), id=tools.targeting ? null : atlas.findPerson(e,world);
   if (id===null && (tile===null || playing)) return;
   hover.textContent=id===null?atlas.describe(tile!,world):world.people[id-1].name+' · '+activity(world.people[id-1],world.god?.controlled===id);
@@ -930,7 +933,7 @@ atlas.canvas.onpointermove=e=>{
   const box=atlas.canvas.getBoundingClientRect();
   hover.style.left=Math.min(box.width-hover.offsetWidth-10,e.clientX-box.left+16)+'px';
   hover.style.top=Math.min(box.height-hover.offsetHeight-10,e.clientY-box.top+16)+'px';
-};
+}
 atlas.canvas.addEventListener('click',()=>{hover.hidden=true;});
 new ResizeObserver(redraw).observe(atlas.canvas);
 new ResizeObserver(([entry]) => {
@@ -941,13 +944,16 @@ new ResizeObserver(([entry]) => {
 document.addEventListener('keydown',e=>{
   if (document.querySelector('dialog[open]') || e.altKey || e.metaKey || e.ctrlKey ||
     (e.target instanceof HTMLElement && e.target.matches('input,select,textarea'))) return;
-  if (tools.key(e.key)) { e.preventDefault(); return; }
+  if(e.key.toLowerCase()==='h' && !e.repeat) {cinematic(!atlas.scenic);return;}
+  if(atlas.scenic && e.key==='Escape') {cinematic(false);return;}
+  if (!atlas.scenic && tools.key(e.key)) { e.preventDefault(); return; }
   if (e.key==='Escape') {
     if (tools.targeting) tools.cancel(); else if (document.body.classList.contains('sheet')) hideMobile();
     else follow(null);
   } else if (e.code==='Space' && !e.repeat && !(e.target instanceof HTMLButtonElement)) {
     e.preventDefault();play.click();
-  } else if (e.key==='+' || e.key==='=') changeZoom(1);
-  else if (e.key==='-') changeZoom(-1);
+  } else if (e.key==='+' || e.key==='=') nav.changeZoom(1);
+  else if (e.key==='-') nav.changeZoom(-1);
+  else if(e.key.toLowerCase()==='f') returnFocus();
   else if (e.key==='0') overview.click();
 });

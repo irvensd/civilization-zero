@@ -1,3 +1,6 @@
+import { Moments } from './moments.ts';
+import { Camera, anchoredCenter, nearestStep, zoomSteps } from './camera.ts';
+import type { Point } from './camera.ts';
 import { atmosphere, lightMap, showers } from './atmosphere.ts';
 import { environment } from './landscape.ts';
 import type { Preview } from './landscape.ts';
@@ -47,7 +50,32 @@ export class Atlas {
   #top = 0;
   #visible = 0; // viewport width in world tiles, including the ocean margin
   #size = 0;
-  #center: [number,number] | null = null;
+  #center: Point | null = null;
+  readonly camera=new Camera();
+  readonly moments=new Moments();
+  #steps:number[]=[];
+  #pinchScale?:number;
+  get detached() {return this.#center!==null;}
+  get scale() {return this.camera.view?.scale??1;}
+  get tracking() {return this.showingPeople && !this.detached && this.crowd.moving(this.#subject);}
+  #subject:number|null=null;
+  anchor(point:Point,x:number,y:number,zoom:Zoom,scale?:number) {
+    const box=this.canvas.getBoundingClientRect();
+    const unit=scale??this.#steps[zooms.indexOf(zoom)];
+    this.center(...anchoredCenter(point,x-box.left-box.width/2,y-box.top-box.height/2,unit));
+  }
+  pinch(point:Point,x:number,y:number,scale:number) {
+    this.camera.stop();
+    this.#pinchScale=Math.min(this.#steps.at(-1)!,Math.max(this.#steps[0],scale));
+    const target=zooms[nearestStep(this.#steps,this.#pinchScale)];
+    this.anchor(point,x,y,target,this.#pinchScale);
+    return target;
+  }
+  finishPinch() {this.#pinchScale=undefined;}
+  #built=new Set<number>();
+  #world?:Snapshot;
+  #landMini=document.createElement('canvas');
+  #miniDirty=true;
   #bounds = [0,0,0,0];
 
   route: number[] = [];
@@ -78,11 +106,12 @@ export class Atlas {
     }
     ctx.globalAlpha = 1;
   }
-  reset() { this.#center = null; }
+  reset() { this.#center = null; this.finishPinch(); }
   point(x:number, y:number): [number,number] {
     const box = this.canvas.getBoundingClientRect(), unit = box.width / this.#visible;
     return [(x-box.left)/unit + this.#left, (y-box.top)/unit + this.#top];
   }
+  centerFraction(x:number,y:number) { this.center(x*this.#size,y*this.#size); }
   center(x:number, y:number) {
     this.#center = [Math.max(0, Math.min(this.#size, x)), Math.max(0, Math.min(this.#size, y))];
   }
@@ -94,6 +123,7 @@ export class Atlas {
 
   readonly crowd = new Crowd();
   names = true;
+  scenic=false;
   effects = true;
   climate:Preview={};
   showingPeople=false;
@@ -115,7 +145,12 @@ export class Atlas {
     const ctx = canvas.getContext('2d')!;
     const k = canvas.width / this.#size;
     ctx.clearRect(0,0,canvas.width,canvas.height);
-    ctx.drawImage(this.#land,0,0,canvas.width,canvas.height);
+    if(this.#miniDirty || this.#landMini.width!==canvas.width || this.#landMini.height!==canvas.height) {
+      this.#landMini.width=canvas.width;this.#landMini.height=canvas.height;
+      this.#landMini.getContext('2d')!.drawImage(this.#land,0,0,canvas.width,canvas.height);
+      this.#miniDirty=false;
+    }
+    ctx.drawImage(this.#landMini,0,0);
     ctx.beginPath();
     ctx.rect(this.#left*k, this.#top*k, this.#visible*k, this.#visible*k*this.canvas.height/this.canvas.width);
     ctx.strokeStyle = '#fff1ae';
@@ -124,6 +159,13 @@ export class Atlas {
     ctx.rect(0,0,canvas.width,canvas.height);
     ctx.fillStyle = '#03132569';
     ctx.fill('evenodd');
+    const focus=this.#subject;
+    if(focus && this.#world) {
+      const a=this.#world.people[focus-1];
+      if(!a) return;
+      ctx.beginPath();ctx.arc((a.tile%this.#size+.5)*k,(Math.floor(a.tile/this.#size)+.5)*k,5,0,2*Math.PI);
+      ctx.fillStyle='#ffc758';ctx.fill();ctx.strokeStyle='#472605';ctx.lineWidth=2;ctx.stroke();
+    }
   }
 
   draw(world: Snapshot, layer: Layer, following: number | null, place: number | null, trails: ReadonlyMap<number, number[]> = new Map(), zoom: Zoom = 'close') {
@@ -132,7 +174,7 @@ export class Atlas {
     const natural=layer==='people' || layer==='lands';
     if (world.terrain && world.terrain !== this.#terrain) {
       this.#terrain = world.terrain;
-      if (world.fresh) this.reset();
+      if (world.fresh) { this.reset();this.camera.stop(); }
       let left=size, top=size, right=0, bottom=0;
       for (const [i,land] of world.terrain.entries()) {
         if (!land) continue;
@@ -145,7 +187,14 @@ export class Atlas {
     }
     if (this.#terrain && this.#elevation && this.#season !== env.season) {
       this.#season = env.season;
+      this.#miniDirty=true;
       landscape(this.#land, this.#terrain, this.#elevation, size, env.season, this.#ground);
+    }
+    if(following!==null && following!==this.#subject) this.reset();
+    this.#subject=following;
+    if(this.#world!==world) {
+      this.#world=world;
+      this.#built=builtLand(world);
     }
     const subject = following === null ? undefined : world.people[following - 1];
     const focus = subject?.tile ?? place;
@@ -158,41 +207,49 @@ export class Atlas {
     }
     const [left,top,right,bottom] = this.editing ? [0,0,size,size] : this.#bounds;
     const mobile = innerWidth < 700;
-    const inset = mobile ? 0 : 56*ratio;
-    const bottomPad = Math.max(this.dockHeight + 33, mobile ? 125 : innerHeight <= 625 ? 78 : innerHeight <= 800 ? 122 : 145)*ratio;
-    const topPad = (innerWidth < 700 ? 125 : innerHeight <= 625 ? 14 : 35)*ratio;
+    const inset = mobile || this.scenic ? 0 : 56*ratio;
+    const bottomPad = this.scenic ? 55*ratio : Math.max(this.dockHeight + 33, mobile ? 125 : innerHeight <= 625 ? 78 : innerHeight <= 800 ? 122 : 145)*ratio;
+    const topPad = this.scenic ? 0 : (innerWidth < 700 ? 125 : innerHeight <= 625 ? 14 : 35)*ratio;
     const fit = Math.min((width-inset-34*ratio)/(right-left), Math.max(height*.38,height-bottomPad-topPad)/(bottom-top));
-    const unit = zoom === 'street' ? Math.max(fit*22,ratio*(mobile ? 60 : 76)) : fit * (1<<zooms.indexOf(zoom));
+    this.#steps=zoomSteps(fit/ratio,mobile);
+    const now=performance.now();
+    this.crowd.sync(world,now,this.reduced);
+    const whole=zoom==='whole' && this.#pinchScale===undefined;
+    const target=this.#pinchScale??this.#steps[zooms.indexOf(zoom)];
+    const anchor=whole || this.detached ? null : focus;
+    const [cx,cy] = subject && anchor!==null && layer==='people'
+      ? this.crowd.position(subject,t=>[t%size+.5, Math.floor(t/size)+.5])
+      : anchor!==null ? [anchor%size+.5,Math.floor(anchor/size)+.5]
+      : !whole && this.#center ? this.#center : [(left+right)/2,(top+bottom)/2];
+    const pad=whole ? topPad-bottomPad : anchor===null ? 0 : Math.min(0,topPad-bottomPad);
+    const view=this.camera.resolve({
+      x:cx-(whole?inset:0)/(2*ratio*target),y:cy-pad/(2*ratio*target),scale:target
+    },now,this.reduced || world.viewing!==null);
+    const unit=view.scale*ratio;
     const figures = this.#figures;
-    const show = figures && layer === 'people' && zoom !== 'whole' && unit >= 10*ratio;
+    const show = figures && layer === 'people' && (!whole || this.camera.moving) && unit >= 10*ratio;
     const storms=this.effects?showers(world):[];
+    this.moments.sync(world,now,!this.reduced && this.effects && !!figures);
     const animateWeather=this.effects && ((natural && (show || env.weather!=='Clear')) || storms.length>0);
     const water:(readonly [number,number,number])[]=[];
     this.showingPeople=!!show;
     this.#ratio = ratio;
     this.#paint = undefined;
-    const now = performance.now();
-    this.crowd.sync(world, now, this.reduced);
     if (figures) {
-      figures.hidden = !show && !animateWeather;
+      figures.hidden = !show && !animateWeather && !this.moments.active;
       if (figures.width !== width || figures.height !== height) { figures.width=width; figures.height=height; }
     }
-    const anchor = zoom === 'whole' ? null : focus;
-    const [cx,cy] = show && subject && anchor !== null
-      ? this.crowd.position(subject,t=>[t%size+.5, Math.floor(t/size)+.5])
-      : anchor !== null ? [anchor%size+.5, Math.floor(anchor/size)+.5] :
-      this.#center ?? [(left+right)/2,(top+bottom)/2];
-    this.#left = cx - (width + (zoom==='whole'?inset:0))/2/unit;
-    this.#top = cy - (height + (zoom==='whole' ? topPad-bottomPad : anchor === null ? 0 : Math.min(0, topPad-bottomPad)))/2/unit;
-    this.#size = size;
-    this.#visible = width/unit;
+    this.#left=view.x-width/2/unit;
+    this.#top=view.y-height/2/unit;
+    this.#size=size;
+    this.#visible=width/unit;
     const x0 = Math.max(0,Math.floor(this.#left)), y0 = Math.max(0,Math.floor(this.#top));
     const x1 = Math.min(size,Math.ceil(this.#left+width/unit)), y1 = Math.min(size,Math.ceil(this.#top+height/unit));
     const ctx = this.#ctx;
     ctx.clearRect(0,0,width,height);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'medium';
-    ctx.drawImage(show && unit>=28*ratio ? this.#ground : this.#land, -this.#left*unit, -this.#top*unit, size*unit, size*unit);
+    ctx.drawImage(show && unit>=18*ratio ? this.#ground : this.#land, -this.#left*unit, -this.#top*unit, size*unit, size*unit);
     const at = (tile: number) => [(tile % size - this.#left + .5) * unit, (Math.floor(tile / size) - this.#top + .5) * unit] as const;
     if (this.editing) {
       ctx.save();
@@ -201,12 +258,12 @@ export class Atlas {
       ctx.restore();
     }
     const field = layer === 'food' ? world.food : world.water;
-    if (layer === 'food' || layer === 'water' || (layer === 'people' && unit >= 14 && (!show || unit<28*ratio))) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+    if (layer === 'food' || layer === 'water') for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
       const tile = y * size + x, cap = field.capacity[tile];
       if (!cap) continue;
       const stock = field.stock[tile], left = (x - this.#left) * unit, top = (y - this.#top) * unit;
-      ctx.fillStyle = layer === 'people' ? '#61dcf5' : stock === 0 ? '#ff674d' : stock * 3 <= cap ? '#ffaf6a' : layer === 'food' ? '#9ddd7f' : '#64deee';
-      const inset = layer === 'people' ? unit * .39 : Math.min(1, unit / 5);
+      ctx.fillStyle = stock === 0 ? '#ff674d' : stock * 3 <= cap ? '#ffaf6a' : layer === 'food' ? '#9ddd7f' : '#64deee';
+      const inset = Math.min(1, unit / 5);
       ctx.fillRect(left + inset, top + inset, unit - inset * 2, unit - inset * 2);
     }
     if (layer === 'lands') {
@@ -238,9 +295,9 @@ export class Atlas {
       const [x, y] = at(tile);
       ctx.fillStyle = '#9a7b4226'; ctx.fillRect(x - unit / 2, y - unit / 2, unit, unit);
     }
-    const built=builtLand(world);
+    const built=this.#built;
     for (const [tile, wear] of world.paths) {
-      if(built.has(tile)) continue;
+      if(tile < y0*size || tile >= y1*size || tile%size<x0 || tile%size>=x1 || built.has(tile)) continue;
       const [x, y] = at(tile);
       // Roads wear in three steps; a well-worn path is drawn wider and brighter than a faint trail.
       const spread = wear >= 3 ? unit * .8 : wear === 2 ? unit * .6 : unit * .42;
@@ -254,7 +311,7 @@ export class Atlas {
         }
       } else ctx.fillRect(x - spread / 2, y - spread / 2, spread, spread);
     }
-    if (show && unit>=28*ratio && this.#terrain) {
+    if (show && unit>=18*ratio && this.#terrain) {
       for(let y=y0;y<Math.min(size,y1+1);y++) for(let x=x0;x<x1;x++) {
         const tile=y*size+x;
         if(built.has(tile)) continue;
@@ -263,17 +320,16 @@ export class Atlas {
         else if(!neighbors(tile,size).some(n=>this.#terrain![n])) water.push([...at(tile),tile]);
       }
     }
-    if (unit >= 14 && layer === 'people') for (const [tile] of world.game) {
+    if (show && unit>=18*ratio) for (const [tile] of world.game) {
       if(built.has(tile)) continue;
       if (tile < y0*size || tile >= y1*size || tile%size < x0 || tile%size >= x1) continue;
       const [x, y] = at(tile);
-      if (show && unit>=28*ratio) {
-        if (tile%5!==0) continue;
+      if (tile%5===0) {
         ctx.save();ctx.translate(x-unit*.27,y-unit*.21);ctx.scale(unit/65,unit/65);
         ctx.fillStyle='#584331';ctx.beginPath();ctx.ellipse(0,0,7,4,0,0,Math.PI*2);ctx.fill();
         circle(5,-4,3.6,'#99613b');circle(6,-5,.9,'#251e1c');circle(-6,-1,2.2,'#f6e4cb');
         ctx.fillStyle='#75492f';ctx.fillRect(3,-11,2,6);ctx.fillRect(6,-12,2,6);ctx.restore();
-      } else circle(x + unit / 3, y - unit / 3, Math.max(1.2, unit / 7), '#93e08a');
+      }
     }
     const smoke=drawSettlements(ctx,world,at,unit,env);
     if(natural && this.effects && figures) lightMap(ctx,env,world,at,unit);
@@ -364,7 +420,7 @@ export class Atlas {
       ctx.lineTo(x+5,y-22); ctx.lineTo(x+10,y-27); ctx.lineTo(x+7,y-16); ctx.lineTo(x-7,y-16);
       ctx.closePath(); ctx.fill(); ctx.stroke(); } ctx.restore();
     }
-    if (figures && (show || animateWeather)) {
+    if (figures && (show || animateWeather || this.moments.active)) {
       const rainCenters=storms.map(s=>at(s.tile));
       const paint = figures.getContext('2d')!;
       this.#paint = time => {
@@ -373,7 +429,9 @@ export class Atlas {
         const clock=this.reduced || world.viewing!==null ? 0 : time/1000;
         if(show && this.effects) smoke(paint,clock);
         if(animateWeather) atmosphere(paint,clock,env,ratio,unit,water,rainCenters,natural);
-        if(show) this.crowd.paint(paint,world,at,unit,ratio,following,clock,this.names);
+        this.moments.draw(paint,time,at,unit,ratio);
+        if(!show && !animateWeather && !this.moments.active) {this.#paint=undefined;figures.hidden=true;}
+        if(show) this.crowd.paint(paint,world,at,unit,ratio,following,clock,this.names,this.scenic);
       };
       this.#paint(now);
     }
