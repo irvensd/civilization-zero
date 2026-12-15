@@ -1,8 +1,16 @@
-# Survival, community and faith model: rules v14
+# Survival, community and faith model · rules v14 and v15
 
 ## Overview
 
 The kernel tests whether local behavioral rules produce observable survival and failure. It is not a historical or physiological reconstruction. The simulation uses integer quantities, a bounded grid and one authoritative tick counter. One tick represents one hour; a calendar year is 365 days. Movement is one cardinal tile per tick; ocean is impassable and more than one agent can occupy a land tile.
+
+## Massive geography
+
+New games use one fixed map of 2,048 × 2,048 tiles. Generator 10 shapes five continents and twelve islands with seeded elevation noise. A four-way flood fill checks that all seventeen landmarks sit on separate landmasses. The Atlas recomputes these connections after terrain changes. Ocean names are map labels and have no effect on movement.
+
+Four coastal camps each receive 25 founders, with both sexes represented. Meridia and all twelve islands start empty. Residents may move one cardinal step on land per hour. Teleporting on Massive also requires the origin and destination to share a connected landmass. Creating an adult directly on an empty island starts a new local population. Boat travel remains unavailable.
+
+Version 15 stores the eleven map layers as individually compressed gzip data. Each must decompress to exactly one byte per tile. The state fingerprint includes the SHA-256 of each uncompressed layer, making replay independent of the compressor. The game keeps three same-hour undo states and the last three history checkpoints, one every 200 hours.
 
 ## Human Nature
 
@@ -16,7 +24,7 @@ Version 10 migration verifies the previous digest and records the saved tick as 
 
 ## Design concepts
 
-- **Initialization.** The versioned generator uses integer interpolated value noise, edge falloff and connected-component filtering. Biomes and independently seeded local food and fresh water capacities depend on config. Up to 16 deterministic attempts pick a viable connected mainland and four separated groups of 25 founders; spawn positions are at most three local cardinal steps from both resources. Each founder receives two units each of food and water and individual initial needs and traits. Founder IDs are fixed, and new people receive IDs in birth order.
+- **Initialization.** The versioned generator uses integer interpolated value noise, edge falloff and connected-component filtering. Biomes and independently seeded local food and fresh water capacities depend on config. Classic maps retain a single mainland. Up to 16 deterministic attempts select four separated groups of 25 founders. Spawn positions are at most three local cardinal steps from both resources. Each founder receives two units each of food and water and individual initial needs and traits. Founder IDs are fixed, and new people receive IDs in birth order.
 - **Sensing and cognition.** Agents see their tile and cardinal land neighbors. They keep at most 32 observations and will not path through unknown terrain. A route uses a breadth-first search constrained to remembered tiles, capped at 128 expansions. Stock observations older than 24 hours do not attract resource-directed moves. Exploration favors less-visited cells; there is no global revealed-resource list or scripted itinerary.
 - **Decisions.** Agents choose one intent: consume, gather, rest, move, share, collect wood, build, trade, steal, stock, withdraw, attack, or wait. Fixed-point utilities include need, inventory, rest debt, curiosity, thrift, temper, distance, illness and a small bias toward a still-valid goal. Agents discount crowded resources only on tiles they can currently see; they do not know how many other agents will attempt to gather. The recorded decision includes target, reason and whether it executed. The canonical event log is an outcome stream, not an event-sourcing ledger; initial discoveries are recorded until the memory budget has first filled, and stock depletion, fights, thefts, trades, businesses, illness and death are recorded from actual transitions.
 
@@ -54,7 +62,7 @@ Compare outcomes across seeds and parameters before interpreting trends. Circula
 - Fire lets existing springs recharge in winter at the winter growth rate. This is a world-level technology. No replenishment occurs with replenishment set to zero. The atlas weather uses the seed and half-day to choose a visual effect. It consumes no simulation randomness.
 - In Divine mode, rain or bounty gives up to two units per land tile in a small region and raises what those tiles can hold, a blight removes up to two food units there as an explicit loss, and an omen leaves a sign. Gifts are recorded in a `granted` ledger column and losses in `lost`, so nothing appears from nowhere. Signs are recorded with their tick and tile and replay exactly; each act waits seven days. The observer's last acts are marked on the map and named in the news, so an act is never silent. People are never forced: a sign is only an event they may notice, argue about, or ignore, and a recent sign merely lets a quieter mind make up a faith. God mode additionally allows direct orders, individual edits, world rules and changes to the terrain. It records those changes in the same ordered timeline. Version 13 assigns names without consuming simulation randomness. Portraits and movement between hourly positions are rendered locally and have no effect on decisions.
 - A settlement that chooses a leader also takes a name from a fixed list, seeded by its location and founding tick. The name is part of the canonical state, so it replays and reloads identically.
-- The engine keeps a full copy of the world every 50 hours on a small island, every 100 on a large one and every 200 on a huge one, keeping at most 40, 30 and 20 copies. Looking back to a past day rebuilds a read-only world from the nearest kept copy and replays forward; it never changes the live world, and the map dims so a past day cannot be mistaken for today. Looking back therefore lands on those kept moments, not on arbitrary hours.
+- For classic saves the engine keeps a full copy of the world every 50 hours on a small island, every 100 on a large one and every 200 on a huge one, keeping at most 40, 30 and 20 copies. Looking back to a past day rebuilds a read-only world from the nearest kept copy and replays forward; it never changes the live world, and the map dims so a past day cannot be mistaken for today. Looking back therefore lands on those kept moments, not on arbitrary hours.
 - A checkpoint stores the world at a committed tick, including settlements and their names, and is checksummed and versioned. Loading restores a paused world and accepts the current version and the version 10 migration described above. Saved worlds and their files are copies on the observer's own device, not a shared or authenticated archive, and the browser may evict them under storage pressure.
 
 ## Living settlements

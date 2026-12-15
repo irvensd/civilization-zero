@@ -1,3 +1,4 @@
+import { MASSIVE, PLANET_VERSIONS } from '../sim-core/model.ts';
 import { upgradeNames } from '../sim-core/names.ts';
 import { readCommand } from '../sim-core/authority.ts';
 import { BOND_LIMIT, MEMORY_SLOTS, MOMENTS, personality } from '../sim-core/personality.ts';
@@ -48,9 +49,9 @@ function encodeGrid(grid: Grid): Record<(typeof gridKeys)[number], string> {
   return result;
 }
 
-function canonicalPayload(state: State) {
+function canonicalPayload(state: State, encoded=encodeGrid(state.grid)) {
   const { config, tick, nextEvent, founderRandomState, grid, agents, ledger, shelters, businesses, tech, religions, governments, tallies, divine, signs, chronicle } = state;
-  return { config, tick, nextEvent, founderRandomState, grid: encodeGrid(grid),
+  return { config, tick, nextEvent, founderRandomState, grid: encoded,
     agents: agents.filter(a => !a.death), archive: agents.filter(a => a.death), ledger, shelters, businesses, tech, religions, governments, tallies, divine, signs, chronicle, ...(state.villages ? { villages: state.villages } : {}), ...(state.god ? { god: state.god } : {}) };
 }
 
@@ -63,7 +64,14 @@ function canonicalJSON(value: unknown): string {
 }
 
 export async function stateDigest(state: State): Promise<string> {
-  return digestOf([VERSIONS, canonicalPayload(state)]);
+  if(state.config.size!==MASSIVE) return digestOf([VERSIONS, canonicalPayload(state)]);
+  // Fingerprint the raw layers. Gzip headers and compression levels can differ between browsers.
+  const hashes={} as Record<keyof Grid,string>;
+  for(const key of gridKeys) {
+    const bytes=await crypto.subtle.digest('SHA-256',state.grid[key] as Uint8Array<ArrayBuffer>);
+    hashes[key]=Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
+  }
+  return digestOf([PLANET_VERSIONS,canonicalPayload(state,hashes)]);
 }
 
 async function digestOf(input: unknown): Promise<string> {
@@ -73,18 +81,55 @@ async function digestOf(input: unknown): Promise<string> {
 }
 
 export async function encodeSave(state: State): Promise<string> {
-  const text = JSON.stringify({ magic: MAGIC, versions: VERSIONS, digest: await stateDigest(state), payload: canonicalPayload(state) });
+  const massive=state.config.size===MASSIVE;
+  let packed:Grid|undefined;
+  if(massive) {
+    packed={} as Grid;
+    for(const key of gridKeys) {
+      const stream=new Blob([state.grid[key] as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new CompressionStream('gzip'));
+      packed[key]=new Uint8Array(await new Response(stream).arrayBuffer());
+    }
+  }
+  const payload=canonicalPayload(state,encodeGrid(packed??state.grid));
+  const versions=massive?PLANET_VERSIONS:VERSIONS;
+  const digest=massive?await stateDigest(state):await digestOf([versions,payload]);
+  const text = JSON.stringify({magic:MAGIC,versions,digest,payload});
   if (new TextEncoder().encode(text).length > MAX_SAVE_BYTES) throw new Error('Save exceeds 16 MiB');
   return text;
 }
 
-function loadGrid(value: unknown, size: number, edited: boolean): Grid {
+async function inflate(bytes:string,n:number) {
+  const input=Uint8Array.from(bytes,c=>c.charCodeAt(0));
+  const reader=new Blob([input]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+  const data=new Uint8Array(n);
+  let length=0;
+  for(;;) {
+    const {value,done}=await reader.read();
+    if(done) break;
+    if(length+value.length>n) {
+      await reader.cancel();
+      throw new Error('Oversized map layer');
+    }
+    data.set(value,length);
+    length+=value.length;
+  }
+  if(length!==n) throw new Error('Incomplete map layer');
+  return data;
+}
+
+async function loadGrid(value: unknown, size: number, edited: boolean): Promise<Grid> {
   const obj = object(value, 'grid');
   const n = size * size;
   const expected = Math.ceil(n / 3) * 4;
   const grid = {} as Grid;
   for (const key of gridKeys) {
-    const encoded = string(obj[key], expected, key);
+    const encoded = string(obj[key], size===MASSIVE?expected+65536:expected, key);
+    if(size===MASSIVE) {
+      const bytes=atob(encoded);
+      if(btoa(bytes)!==encoded) throw new Error('Invalid map encoding');
+      grid[key]=await inflate(bytes,n);
+      continue;
+    }
     if (encoded.length !== expected || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) throw new Error(`Invalid ${key} buffer`);
     const bytes = atob(encoded);
     if (bytes.length !== n || btoa(bytes) !== encoded) throw new Error(`Invalid ${key} buffer encoding`);
@@ -102,6 +147,7 @@ function loadGrid(value: unknown, size: number, edited: boolean): Grid {
     }
     if (terrain[tile]) { if (first < 0) first = tile; land++; }
   }
+  if(size===MASSIVE && land>0) return grid;
   if (edited && land > 0) return grid; // Intentional islands and channels are valid after painting.
   if (land < n / 5) throw new Error('Missing viable mainland');
   const reached = new Uint8Array(n);
@@ -221,12 +267,14 @@ export async function decodeSave(text: string): Promise<State> {
   const prior = legacy || (versions.schema === 11 && versions.rules === 11);
   const upgrade = prior || (versions.schema === 12 && versions.rules === 12);
   const preVillage = upgrade || (versions.schema === 13 && versions.rules === 13);
-  const expected = preVillage ? { ...VERSIONS, schema: versions.schema, rules: versions.rules } : VERSIONS;
+  const planet=versions.schema===PLANET_VERSIONS.schema;
+  const expected = planet?PLANET_VERSIONS:preVillage ? { ...VERSIONS, schema: versions.schema, rules: versions.rules } : VERSIONS;
   for (const [key, v] of Object.entries(expected)) {
     if (versions[key] !== v) throw new Error(`Incompatible checkpoint ${key} version`);
   }
   const obj = object(envelope.payload, 'payload');
   const config = resolveConfig(obj.config);
+  if(planet!==(config.size===MASSIVE)) throw new Error('Incompatible generator for world size');
   const tick = integer(obj.tick, 0, MAX_TICK, 'tick');
   if (legacy) config.socialAfter = tick;
   const living = array(obj.agents, config.populationLimit, 'agents');
@@ -262,7 +310,7 @@ export async function decodeSave(text: string): Promise<State> {
   const maxEvents = 1 + 16 * MAX_LIVING * tick + 2 * divine.length;
   const nextEvent = integer(obj.nextEvent, 1, maxEvents, 'event sequence');
   const founderRandomState = integer(obj.founderRandomState, 1, 0xffffffff, 'random state');
-  const grid = loadGrid(obj.grid, config.size, edits > 0);
+  const grid = await loadGrid(obj.grid, config.size, edits > 0);
   if (!edits && divine.some(act => !grid.terrain[act.tile])) throw new Error('Invalid divine act');
   // Merge by stable ID before validating links. Never allocate by an untrusted ID.
   const records = [...living, ...archive];
@@ -454,7 +502,9 @@ export async function decodeSave(text: string): Promise<State> {
     }
     state.god = { controlled: g.controlled === null ? null : alive(g.controlled), immortal, protection: g.protection, needs: g.needs };
   }
-  if (legacy) {
+  if(planet) {
+    if(await stateDigest(state)!==envelope.digest) throw new Error('Checkpoint digest mismatch');
+  } else if (legacy) {
     // Recreate the validated v10 payload for checksum verification before enabling the new rules.
     const payload = canonicalPayload(state);
     const { socialAfter, ...oldConfig } = config;

@@ -4,10 +4,6 @@ import type { Snapshot } from './protocol.ts';
 import { villageAt } from './settlements.ts';
 
 const nearby=(world:Snapshot,tile:number)=>world.people.filter(p=>!p.death && tileDistance(tile,p.tile,world.size)<=7).length;
-export function featured(world:Snapshot) {
-  return world.villages.map(v=>({v,score:v.houses.length+v.farms.length+Math.min(10,nearby(world,v.center))}))
-    .sort((a,b)=>b.score-a.score)[0]?.v;
-}
 
 export function villagePanel(visit:(tile:number)=>void) {
   const el=(id:string)=>document.getElementById(id)!;

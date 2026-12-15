@@ -1,6 +1,7 @@
+import { continents, islands, regions, landIndex, anchor } from './geography.ts';
 import { personName } from './names.ts';
 import { personality } from './personality.ts';
-import { FAITH_NAMES, FAITH_SIZES, FOUNDERS, FEMALE_FOUNDERS, HOURS_PER_YEAR, LAND, MAX_HEALTH, TENETS, WORLD_FAITHS, gameCapacity, woodCapacity } from './model.ts';
+import { FAITH_NAMES, FAITH_SIZES, FOUNDERS, FEMALE_FOUNDERS, HOURS_PER_YEAR, LAND, MASSIVE, MAX_HEALTH, TENETS, WORLD_FAITHS, gameCapacity, woodCapacity } from './model.ts';
 import type { Agent, Grid, Religion, State, WorldConfig } from './model.ts';
 import { mix32, nextRandom, stream } from './random.ts';
 import { neighbors, tileDistance } from './spatial.ts';
@@ -35,7 +36,39 @@ function retainMainland(terrain: Uint8Array, size: number): void {
   for (let i = 0; i < terrain.length; i++) if (seen[i] !== 2) terrain[i] = LAND.ocean;
 }
 
-function makeGrid(config: WorldConfig, attempt: number): Grid {
+function planet(grid:Grid,salt:number) {
+  const size=MASSIVE;
+  for(const r of regions) {
+    const small=islands.includes(r);
+    for(const [cx,cy,rx,ry,lean] of r.ridges) {
+      const padding=Math.ceil(rx*1.32+ry*Math.abs(lean)*1.32);
+      for(let y=Math.max(1,Math.floor(cy-ry*1.32));y<Math.min(size-1,cy+ry*1.32);y++) {
+        for(let x=Math.max(1,cx-padding);x<Math.min(size-1,cx+padding);x++) {
+          const distance=((x-cx-(y-cy)*lean)/rx)**2+((y-cy)/ry)**2;
+          if(distance>1.67) continue;
+          const broad=noise(x,y,small?24:96,salt)-128;
+          const rough=noise(x,y,small?9:32,salt^0x45b2)-128;
+          const fine=noise(x,y,8,salt^0xb13)-128;
+          const h=Math.floor(169-113*distance+.40*broad+.25*rough+.12*fine);
+          const t=y*size+x;
+          grid.elevation[t]=Math.min(255,Math.max(grid.elevation[t],h));
+          if(h>=64) grid.terrain[t]=LAND.plains;
+        }
+      }
+    }
+  }
+  // Trim loose coastal pixels while retaining every named island.
+  const {ids}=landIndex(grid.terrain,size);
+  const keep=new Set(regions.map(r=>ids[anchor(r)]));
+  if(keep.has(0) || keep.size!==regions.length) return null;
+  for(let i=0;i<ids.length;i++) if(ids[i] && !keep.has(ids[i])) {
+    grid.terrain[i]=LAND.ocean;
+    ids[i]=0;
+  }
+  return ids;
+}
+
+function makeGrid(config: WorldConfig, attempt: number) {
   const { seed, size, ruggedness, waterDensity, foodAbundance } = config;
   const domain = stream(seed, 0x1001 + attempt);
   const heightSeed = stream(domain, 1), moistureSeed = stream(domain, 2), stockSeed = stream(domain, 3);
@@ -45,23 +78,27 @@ function makeGrid(config: WorldConfig, attempt: number): Grid {
     waterCap: new Uint8Array(n), food: new Uint8Array(n), water: new Uint8Array(n), wood: new Uint8Array(n),
     soil: new Uint8Array(n), paths: new Uint8Array(n), claims: new Uint8Array(n), game: new Uint8Array(n),
   };
-  for (let y = 1; y < size - 1; y++) {
-    for (let x = 1; x < size - 1; x++) {
-      const tile = y * size + x;
-      const dx = 2 * x - size + 1, dy = 2 * y - size + 1;
-      const falloff = Math.floor(((dx * dx + dy * dy) * 170) / (size * size));
-      const broad = noise(x, y, size / 4, heightSeed) - 128;
-      const detail = noise(x, y, size / 16, heightSeed ^ 0x72a9) - 128;
-      const elevation = 150 + Math.floor(broad / 2) + Math.floor(detail * (20 + ruggedness) / 180) - falloff;
-      grid.elevation[tile] = Math.min(255, Math.max(0, elevation));
-      if (elevation >= 64) grid.terrain[tile] = LAND.plains;
+  const landIds = size === MASSIVE ? planet(grid, heightSeed) : undefined;
+  if (landIds === null) return null;
+  if (!landIds) {
+    for (let y = 1; y < size - 1; y++) {
+      for (let x = 1; x < size - 1; x++) {
+        const tile = y * size + x;
+        const dx = 2 * x - size + 1, dy = 2 * y - size + 1;
+        const falloff = Math.floor(((dx * dx + dy * dy) * 170) / (size * size));
+        const broad = noise(x, y, size / 4, heightSeed) - 128;
+        const detail = noise(x, y, size / 16, heightSeed ^ 0x72a9) - 128;
+        const elevation = 150 + Math.floor(broad / 2) + Math.floor(detail * (20 + ruggedness) / 180) - falloff;
+        grid.elevation[tile] = Math.min(255, Math.max(0, elevation));
+        if (elevation >= 64) grid.terrain[tile] = LAND.plains;
+      }
     }
+    retainMainland(grid.terrain, size);
   }
-  retainMainland(grid.terrain, size);
   for (let tile = 0; tile < n; tile++) {
     if (!grid.terrain[tile]) continue;
     const x = tile % size, y = Math.floor(tile / size);
-    const moisture = noise(x, y, size / 8, moistureSeed);
+    const moisture = noise(x, y, size===MASSIVE ? 52 : size / 8, moistureSeed);
     const coast = neighbors(tile, size).some(next => !grid.terrain[next]);
     const high = grid.elevation[tile] >= 158 - Math.floor(ruggedness / 3);
     const forest = !high && !coast && moisture > 126;
@@ -69,7 +106,7 @@ function makeGrid(config: WorldConfig, attempt: number): Grid {
     grid.wood[tile] = woodCapacity(grid.terrain[tile]);
     const herd = mix32(stockSeed ^ tile ^ 0x51ee7);
     const cap = gameCapacity(grid.terrain[tile]);
-    grid.game[tile] = Math.min(cap, 1 + (herd % 2) + (grid.terrain[tile] === LAND.forest ? 1 : 0));
+    grid.game[tile] = size===MASSIVE && herd%97!==0 ? 0 : Math.min(cap, 1 + (herd % 2) + (grid.terrain[tile] === LAND.forest ? 1 : 0));
     const forage = mix32(stockSeed ^ tile);
     const spring = mix32(stockSeed ^ tile ^ 0xa42c1291);
     const foodChance = 6 + Math.floor(foodAbundance / 2) + (forest ? 23 : high ? -4 : 0);
@@ -77,24 +114,43 @@ function makeGrid(config: WorldConfig, attempt: number): Grid {
     if (forage % 100 < foodChance) grid.food[tile] = grid.foodCap[tile] = 3 + ((forage >>> 8) % 6) + Math.floor(foodAbundance / 15);
     if (!coast && spring % 100 < waterChance) grid.water[tile] = grid.waterCap[tile] = 10 + ((spring >>> 8) % 10);
   }
-  return grid;
+  return { grid, landIds };
 }
 
-function chooseSpawns(grid: Grid, config: WorldConfig, attempt: number): number[] | null {
+function chooseSpawns(grid: Grid, config: WorldConfig, attempt: number, ids?: Uint32Array): number[] | null {
   const { size, seed } = config;
   let land = 0;
   const candidates: number[] = [];
-  for (let tile = 0; tile < grid.terrain.length; tile++) {
-    if (!grid.terrain[tile]) continue;
-    land++;
-    if (grid.waterCap[tile]) candidates.push(tile);
+  const camps = ids ? continents.slice(0, 4).map(r => ids[anchor(r)]) : [];
+  if (ids) {
+    // Prefer fresh water within three tiles of the coast on each founding continent.
+    const groups = camps.map(() => [] as number[]);
+    for (let tile = 0; tile < ids.length; tile++) {
+      if (!grid.waterCap[tile] || grid.terrain[tile] === LAND.highland) continue;
+      const group = camps.indexOf(ids[tile]);
+      if (group < 0) continue;
+      if ([tile-3, tile+3, tile+size*3, tile-size*3].some(t => grid.terrain[t] === LAND.coast)) {
+        groups[group].push(tile);
+      }
+    }
+    for (const group of groups) {
+      group.sort((a,b) => mix32(seed^a) - mix32(seed^b));
+      candidates.push(...group);
+    }
+  } else {
+    for (let tile = 0; tile < grid.terrain.length; tile++) {
+      if (!grid.terrain[tile]) continue;
+      land++;
+      if (grid.waterCap[tile]) candidates.push(tile);
+    }
+    if (land < size * size / 5) return null;
+    const salt = stream(seed, 0x2001 + attempt);
+    candidates.sort((a, b) => mix32(salt ^ a) - mix32(salt ^ b) || a - b);
   }
-  if (land < size * size / 5) return null;
-  const salt = stream(seed, 0x2001 + attempt);
-  candidates.sort((a, b) => mix32(salt ^ a) - mix32(salt ^ b) || a - b);
   const centers: number[] = [];
   const all: number[] = [];
   for (const tile of candidates) {
+    if (ids && ids[tile] !== camps[centers.length]) continue;
     if (centers.some(center => tileDistance(center, tile, size) < Math.floor(size / 6))) continue;
     const area = [tile], distances = new Map([[tile, 0]]);
     let food = 0, water = 0;
@@ -142,7 +198,10 @@ function chooseSpawns(grid: Grid, config: WorldConfig, attempt: number): number[
     }
     centers.push(tile);
     all.push(...spawn);
-    if (all.length === FOUNDERS) return all;
+    if (all.length === FOUNDERS) {
+      // Founder IDs 1–50 are women, 51–100 are men. Distribute both groups.
+      return size===MASSIVE ? [...all.filter((_,i)=>i%2===0),...all.filter((_,i)=>i%2===1)] : all;
+    }
   }
   return null;
 }
@@ -154,8 +213,10 @@ export function generate(config: WorldConfig): State {
     return founderRandomState % max;
   }
   for (let attempt = 0; attempt < 16; attempt++) {
-    const grid = makeGrid(config, attempt);
-    const spawns = chooseSpawns(grid, config, attempt);
+    const generated = makeGrid(config, attempt);
+    if (!generated) continue;
+    const { grid, landIds } = generated;
+    const spawns = chooseSpawns(grid, config, attempt, landIds);
     if (!spawns) continue;
     // The founders arrive with a mix of faiths; the rest hold none and may invent their own.
     const order = [...Array(FOUNDERS).keys()].sort((a, b) => mix32(config.seed ^ a ^ 0x5eed) - mix32(config.seed ^ b ^ 0x5eed) || a - b);

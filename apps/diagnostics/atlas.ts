@@ -1,3 +1,5 @@
+import { MASSIVE } from '../../packages/sim-core/model.ts';
+import { WorldAtlas } from './world-atlas.ts';
 import { Moments } from './moments.ts';
 import { Camera, anchoredCenter, nearestStep, zoomSteps } from './camera.ts';
 import type { Point } from './camera.ts';
@@ -51,6 +53,11 @@ export class Atlas {
   #visible = 0; // viewport width in world tiles, including the ocean margin
   #size = 0;
   #center: Point | null = null;
+  readonly planet=new WorldAtlas();
+  findRegion(e:MouseEvent) {
+    const box=this.canvas.getBoundingClientRect();
+    return this.planet.pick((e.clientX-box.left)*this.#ratio,(e.clientY-box.top)*this.#ratio);
+  }
   readonly camera=new Camera();
   readonly moments=new Moments();
   #steps:number[]=[];
@@ -80,6 +87,7 @@ export class Atlas {
 
   route: number[] = [];
   walk(from: number, to: number) {
+    if(!this.planet.connected(from,to)) return null;
     return this.#terrain && walkingRoute(this.#terrain, this.#size, from, to);
   }
   planting = false;
@@ -176,8 +184,8 @@ export class Atlas {
       this.#terrain = world.terrain;
       if (world.fresh) { this.reset();this.camera.stop(); }
       let left=size, top=size, right=0, bottom=0;
-      for (const [i,land] of world.terrain.entries()) {
-        if (!land) continue;
+      for (let i=0;i<world.terrain.length;i++) {
+        if (!world.terrain[i]) continue;
         const x=i%size, y=Math.floor(i/size);
         left=Math.min(left,x);right=Math.max(right,x+1);top=Math.min(top,y);bottom=Math.max(bottom,y+1);
       }
@@ -205,13 +213,13 @@ export class Atlas {
     if (this.canvas.width !== width || this.canvas.height !== height) {
       this.canvas.width = width; this.canvas.height = height;
     }
-    const [left,top,right,bottom] = this.editing ? [0,0,size,size] : this.#bounds;
+    const [left,top,right,bottom] = this.editing || size===MASSIVE ? [0,0,size,size] : this.#bounds;
     const mobile = innerWidth < 700;
     const inset = mobile || this.scenic ? 0 : 56*ratio;
     const bottomPad = this.scenic ? 55*ratio : Math.max(this.dockHeight + 33, mobile ? 125 : innerHeight <= 625 ? 78 : innerHeight <= 800 ? 122 : 145)*ratio;
     const topPad = this.scenic ? 0 : (innerWidth < 700 ? 125 : innerHeight <= 625 ? 14 : 35)*ratio;
     const fit = Math.min((width-inset-34*ratio)/(right-left), Math.max(height*.38,height-bottomPad-topPad)/(bottom-top));
-    this.#steps=zoomSteps(fit/ratio,mobile);
+    this.#steps=zoomSteps(fit/ratio,mobile,size===MASSIVE);
     const now=performance.now();
     this.crowd.sync(world,now,this.reduced);
     const whole=zoom==='whole' && this.#pinchScale===undefined;
@@ -257,16 +265,18 @@ export class Atlas {
       ctx.strokeRect((1-this.#left)*unit,(1-this.#top)*unit,(size-2)*unit,(size-2)*unit);
       ctx.restore();
     }
+    const planetary=size===MASSIVE && unit<ratio*.6;
     const field = layer === 'food' ? world.food : world.water;
-    if (layer === 'food' || layer === 'water') for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+    const stride=Math.max(1,Math.floor(2/unit));
+    if (layer === 'food' || layer === 'water') for (let y = y0; y < y1; y+=stride) for (let x = x0; x < x1; x+=stride) {
       const tile = y * size + x, cap = field.capacity[tile];
       if (!cap) continue;
       const stock = field.stock[tile], left = (x - this.#left) * unit, top = (y - this.#top) * unit;
       ctx.fillStyle = stock === 0 ? '#ff674d' : stock * 3 <= cap ? '#ffaf6a' : layer === 'food' ? '#9ddd7f' : '#64deee';
       const inset = Math.min(1, unit / 5);
-      ctx.fillRect(left + inset, top + inset, unit - inset * 2, unit - inset * 2);
+      ctx.fillRect(left + inset, top + inset, unit*stride-inset*2,unit*stride-inset*2);
     }
-    if (layer === 'lands') {
+    if (layer === 'lands' && world.governments.length) {
       for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
         const tile = y * size + x, id = world.claims[tile];
         if (!id) continue;
@@ -316,8 +326,8 @@ export class Atlas {
         const tile=y*size+x;
         if(built.has(tile)) continue;
         if(this.#terrain[tile]) ground(ctx,world,this.#terrain,tile,...at(tile),unit,env);
-        // The blended shoreline extends into the first ocean cell.
-        else if(!neighbors(tile,size).some(n=>this.#terrain![n])) water.push([...at(tile),tile]);
+        // Classic maps blend the beach into the first ocean cell.
+        else if(size===MASSIVE || !neighbors(tile,size).some(n=>this.#terrain![n])) water.push([...at(tile),tile]);
       }
     }
     if (show && unit>=18*ratio) for (const [tile] of world.game) {
@@ -332,17 +342,21 @@ export class Atlas {
       }
     }
     const smoke=drawSettlements(ctx,world,at,unit,env);
-    if(natural && this.effects && figures) lightMap(ctx,env,world,at,unit);
+    if (natural && this.effects && figures) {
+      // Keep coastlines legible on the atlas, fading into local lighting as we approach.
+      const light = size === MASSIVE && !this.scenic ? Math.min(1, .18 + view.scale / 6) : 1;
+      lightMap(ctx, light === 1 ? env : { ...env, darkness: env.darkness * light, warmth: env.warmth * light }, world, at, unit);
+    }
     function circle(x: number, y: number, radius: number, fill: string) {
       ctx.fillStyle = fill; ctx.beginPath(); ctx.arc(x, y, radius, 0, 2 * Math.PI); ctx.fill();
     }
-    if (!show) for (const path of trails.values()) {
+    if (!show && !planetary) for (const path of trails.values()) {
       for (const [index, tile] of path.entries()) {
         const [x, y] = at(tile);
         circle(x, y, 1.3, index === path.length - 1 ? '#ffc67a44' : '#ffc67a1e');
       }
     }
-    if (!show) for (const person of world.people) {
+    if (!show && !(planetary && layer==='people' && !this.scenic)) for (const person of world.people) {
       if (person.death) continue;
       const [x, y] = at(person.tile);
       const fill = layer === 'generations' ? generationColors[(person.generation - 1) % generationColors.length] : layer === 'faiths'
@@ -380,10 +394,11 @@ export class Atlas {
         ctx.fillRect(x-unit*.015,y-unit*.08,unit*.03,unit*.16);
       }
     }
+    this.planet.draw(ctx,at,unit,ratio,layer==='people' && !this.scenic);
     const labels = this.#labels;
     labels.length=0;
     const settlements=(world.villages??[]).map(v=>({tile:v.center,name:v.name,law:''}));
-    if (layer === 'lands' || (layer==='people' && zoom==='whole')) for (const government of
+    if (layer === 'lands' || (layer==='people' && zoom==='whole' && size!==MASSIVE)) for (const government of
       [...settlements,...world.governments.filter(g=>!settlements.some(s=>s.tile===g.tile))]) {
       const [x, y] = at(government.tile);
       ctx.strokeStyle = government.law === 'provision' ? '#a8e6a1' : '#f0d48a'; ctx.lineWidth = 2;
@@ -454,7 +469,9 @@ export class Atlas {
     const detail=farm ? 'Field · '+CROP_STAGES[farm.growth] : site ? site.completed===null ?
       ['Site','Foundation','Timber frame','Rafters'][site.wood]+' · '+site.wood+'/4 wood' :
       v?.center===tile?'Founding house':'Cottage' : v?'Road':town?.name;
-    return [detail, terrain, (tile % world.size) + ', ' + Math.floor(tile / world.size),
+    const region=this.planet.name(tile);
+    if(region && !this.#terrain?.[tile]) return region+' · Open water';
+    return [region,detail, terrain, (tile % world.size) + ', ' + Math.floor(tile / world.size),
       'Food ' + world.food.stock[tile], 'Water ' + world.water.stock[tile]].filter(Boolean).join(' · ');
   }
 

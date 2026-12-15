@@ -3,6 +3,8 @@ import type { GodCommand, GodState } from './authority.ts';
 import type { Social } from './personality.ts';
 import { mix32 } from './random.ts';
 
+export const MASSIVE=2048;
+export const PLANET_VERSIONS = Object.freeze({ schema: 15, rules: 15, generator: 10, random: 1 });
 export const VERSIONS = Object.freeze({ schema: 14, rules: 14, generator: 9, random: 1 });
 export const HOURS_PER_DAY = 24;
 export const DAYS_PER_YEAR = 365;
@@ -89,7 +91,7 @@ export type Reason = 'reserves' | 'exploration' | 'known-resource' | 'need' | 'f
   | 'illness' | 'desperation' | 'revenge' | 'business' | 'sign';
 export type Outcome = 'applied' | 'unavailable';
 
-export interface WorldConfig { villagesAfter?: number; socialAfter: number; populationLimit: number; seed: number; size: 128 | 256 | 512; ruggedness: number; foodAbundance: number; waterDensity: number; replenishment: number }
+export interface WorldConfig { villagesAfter?: number; socialAfter: number; populationLimit: number; seed: number; size: 128 | 256 | 512 | typeof MASSIVE; ruggedness: number; foodAbundance: number; waterDensity: number; replenishment: number }
 export interface Observation { tile: number; seen: number; visits: number; food: number; water: number; game: number; waterSource: boolean }
 export interface Intent { kind: Action; reason: Reason; score: number; tile: number; resource: Resource | null; target?: number }
 /** Partners consent to each other; how many they accept depends on their openness. */

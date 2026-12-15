@@ -1,6 +1,6 @@
-import { Simulation, summarize } from '../../packages/sim-core/simulation.ts';
+import { Simulation, summarize, totalStock } from '../../packages/sim-core/simulation.ts';
 import { decodeSave, encodeSave, stateDigest } from '../../packages/sim-format/checkpoint.ts';
-import { HOURS_PER_YEAR } from '../../packages/sim-core/model.ts';
+import { HOURS_PER_YEAR, MASSIVE } from '../../packages/sim-core/model.ts';
 import type { State as WorldState, WorldEvent } from '../../packages/sim-core/model.ts';
 import type { Request, Reply } from './protocol.ts';
 
@@ -8,7 +8,14 @@ let sim: Simulation | null = null;
 let latest: WorldEvent[] = [], milestones: WorldEvent[] = [];
 const isMilestone = (event: WorldEvent) => event.kind !== 'resource-discovered' && event.kind !== 'resource-depleted';
 let busy = false;
-const send = (message: Reply) => postMessage(message);
+const send = (message: Reply) => {
+  if(message.type!=='snapshot' || message.size!==MASSIVE) return postMessage(message);
+  // These are detached snapshot copies. The simulation retains its own grid.
+  const fields=[message.food.stock,message.food.capacity,message.water.stock,message.water.capacity,
+    message.wood,message.claims];
+  if(message.terrain && message.elevation) fields.push(message.terrain,message.elevation);
+  postMessage(message,{transfer:fields.map(a=>a.buffer as ArrayBuffer)});
+};
 
 function collect(events: WorldEvent[]) {
   if (!events.length) return;
@@ -36,15 +43,15 @@ const sparse = (values: Uint8Array, min: number) => {
   return list;
 };
 
-async function publish(world: Simulation, fresh = false, view: { state: WorldState; tick: number } | null = null, terrainChanged = false, feedback?: string, demo=false) {
+async function publish(world: Simulation, fresh = false, view: { state: WorldState; tick: number } | null = null, terrainChanged = false, feedback?: string) {
   const state = view?.state ?? world.snapshot();
   const summary = summarize(state);
-  send({ type: 'snapshot', summary, digest: await stateDigest(state), seed: state.config.seed,
+  send({ type: 'snapshot', summary, digest: state.config.size===MASSIVE && !fresh ? '' : await stateDigest(state), seed: state.config.seed,
     size: state.config.size, people: state.agents.map(({ memory, goal, discoveries, ...person }) => person), latest, milestones,
-    food: { stock: state.grid.food, capacity: state.grid.foodCap }, water: { stock: state.grid.water, capacity: state.grid.waterCap },
+    food: { totalCapacity:totalStock(state.grid.foodCap), stock: state.grid.food, capacity: state.grid.foodCap }, water: { totalCapacity:totalStock(state.grid.waterCap), stock: state.grid.water, capacity: state.grid.waterCap },
     villages:state.villages??[], wood: state.grid.wood, claims: state.grid.claims, shelters: state.shelters, businesses: state.businesses, governments: state.governments, religions: state.religions, signs: state.signs,
     chronicle: state.chronicle.slice(-400), paths: sparse(state.grid.paths, 1), soil: sparse(state.grid.soil, 2), game: sparse(state.grid.game, 3),
-    fresh, demo, god: state.god, canUndo: world.canUndo, feedback,
+    fresh, god: state.god, canUndo: world.canUndo, feedback,
     divine: state.divine.slice(-8).flatMap((act): WorldState['divine'] => {
       if (act.power !== 'god') return [act];
       return act.command.type === 'sign' ? [{ tick: act.tick, tile: act.tile, power: act.command.power }] : [];
@@ -60,11 +67,10 @@ self.onmessage = async (message: MessageEvent<Request>) => {
   try {
     if (!request || typeof request !== 'object') throw new Error('Invalid request');
     if (request.command === 'new') {
-      const world = Simulation.create({ seed: request.seed, populationLimit: request.populationLimit, ...(request.size ? { size: request.size } : {}) });
+      const world = Simulation.create({size:MASSIVE,seed:42,populationLimit:512});
       latest = [];
       milestones = [];
-      if(request.demo) await advance(world,78,true);
-      await publish(world, true, null, false, undefined, request.demo);
+      await publish(world,true);
       sim = world;
     } else if (request.command === 'advance' && sim) {
       if (!Number.isInteger(request.ticks) || request.ticks < 1 || request.ticks > HOURS_PER_YEAR) throw new Error('Invalid time jump');
@@ -103,7 +109,8 @@ self.onmessage = async (message: MessageEvent<Request>) => {
       const saved = sim.snapshot();
       if (saved.tick > 25_000) throw new Error('Preview replay is limited to 25,000 ticks; use the CLI for longer runs.');
       const replay = Simulation.replay(saved);
-      send({ type: 'verified', matches: await stateDigest(replay.snapshot()) === await stateDigest(saved) });
+      const digest=await stateDigest(saved);
+      send({ type: 'verified', matches: await stateDigest(replay.snapshot())===digest, digest });
     } else if (request.command === 'save' && sim) {
       const state = sim.snapshot();
       send({ type: 'saved', text: await encodeSave(state), tick: state.tick, seed: state.config.seed,

@@ -33,8 +33,8 @@
   </nav>
 </header>
 <main>
-  <section class="ocean" aria-label="Island map" id="map-title">
-    <canvas id="map" role="img" aria-label="Living island. Drag when zoomed in, or select someone from the People tab."></canvas>
+  <section class="ocean" aria-label="World map" id="map-title">
+    <canvas id="map" role="img" aria-label="Living world. Drag when zoomed in, or select someone from the People tab."></canvas>
     <canvas id="humans" aria-hidden="true" hidden></canvas>
     <canvas id="brush-preview" aria-hidden="true"></canvas>
     <div class="map-tools glass" role="group" aria-label="Map layers">
@@ -67,7 +67,7 @@
       <span id="social-status"></span>
     </div>
     <div id="inspect" class="glass" hidden><strong id="marker"></strong><span id="tile-info"></span><button hidden id="return-focus" data-icon="Crosshair" title="Return to selection (F)" aria-label="Return to selection (F)"></button><button id="clear" data-icon="X" title="Clear selection" aria-label="Clear selection" ></button></div>
-    <button id="locate" hidden title="Tap or drag to move the camera" aria-label="Island overview. Tap or drag to move, or press Enter to fit island."><canvas width="240" height="240" id="mini"></canvas></button>
+    <button id="locate" hidden title="Tap or drag to move the camera" aria-label="World overview. Tap or drag to move, or press Enter to fit world."><canvas width="240" height="240" id="mini"></canvas></button>
     <div class="navigator"><svg class="rose" viewBox="0 0 100 100" aria-hidden="true">
 <g fill="none" stroke="currentColor"><circle cx="50" cy="54" r="31" stroke-dasharray="1 4"/><circle cx="50" cy="54" r="26"/>
 <circle cx="50" cy="54" r="24" stroke-width=".4"/></g>
@@ -75,11 +75,11 @@
 <circle cx="50" cy="54" r="4" fill="#122531" stroke="currentColor"/><text x="50" y="12" fill="currentColor" text-anchor="middle" font-size="14" font-family="Georgia">N</text></svg></div>
     <div class="zoom glass">
       <button id="cinema" data-icon="Telescope" title="Cinematic view (H)" aria-label="Cinematic view (H)" aria-pressed="false"></button>
-      <button id="zoom-in" data-icon="Plus" title="Zoom in (+)" aria-label="Zoom in (+)" ></button><button id="zoom-out" data-icon="Minus" title="Zoom out (−)" aria-label="Zoom out (−)" ></button><button id="overview" data-icon="Crosshair" title="Fit island (0)" aria-label="Fit island (0)" ></button>
+      <button id="zoom-in" data-icon="Plus" title="Zoom in (+)" aria-label="Zoom in (+)" ></button><button id="zoom-out" data-icon="Minus" title="Zoom out (−)" aria-label="Zoom out (−)" ></button><button id="overview" data-icon="Crosshair" title="Fit world (0)" aria-label="Fit world (0)" ></button>
     </div>
     <div id="hover-info" hidden></div>
     <section class="authority" aria-label="God mode tools">
-      <div class="feedback"><p id="status" role="status">Charting the island…</p><p hidden id="divine-status" role="status"></p></div>
+      <div class="feedback"><p id="status" role="status">Charting the world…</p><p hidden id="divine-status" role="status"></p></div>
       <div class="powers glass">
         <div class="tool-nav">
           <label class="mode" data-icon="Crown">
@@ -161,21 +161,32 @@
       </div>
     </section>
     <div id="life-tools" class="glass">
-      <button id="camera" data-icon="Map">Island view</button>
+      <button id="camera" data-icon="Map">World view</button>
       <button id="show-names" aria-pressed="true" title="Toggle name labels">Names</button>
     </div>
     <span id="map-caption" hidden></span>
   </section>
-  <aside id="journal" class="glass" aria-label="Island journal">
+  <aside id="journal" class="glass" aria-label="World journal">
     <header class="scenery">
       <canvas id="cover" aria-hidden="true"></canvas>
       <div><small id="world-id"></small><h2 id="island-name">Eldermere</h2></div>
       <button id="fold" data-icon="ChevronDown" title="Collapse journal" aria-label="Collapse journal" ></button>
     </header>
     <nav class="views" aria-label="Journal pages">
-      <button data-view="summary" aria-pressed="true">Overview</button><button data-view="characters" aria-pressed="false">People</button><button data-view="villages" aria-pressed="false">Villages</button><button data-view="logbook" aria-pressed="false">Chronicle</button>
+      <button id="atlas-tab" data-view="geography" aria-pressed="false" hidden>Atlas</button><button data-view="summary" aria-pressed="true">Overview</button><button data-view="characters" aria-pressed="false">People</button><button data-view="villages" aria-pressed="false">Villages</button><button data-view="logbook" aria-pressed="false">Chronicle</button>
     </nav>
     <div class="pages">
+      <div id="geography" class="page" hidden>
+        <section>
+          <div class="pair"><h3 id="continent-count">Continents</h3><span id="atlas-living" data-icon="Users"></span></div>
+          <div id="continents" class="region-list"></div>
+          <div class="passage" data-icon="Waves"><div><b>Sea travel locked</b><p>People stay on connected land. Crossing the ocean requires boats.</p></div></div>
+        </section>
+        <section>
+          <h3 id="island-count">Islands</h3>
+          <div id="islands" class="region-list"></div>
+        </section>
+      </div>
       <div id="summary" class="page">
         <section class="population">
           <div class="pair"><h3>Population</h3><button data-open="stats" data-icon="ChartNoAxesCombined" title="Statistics and trends" aria-label="Statistics and trends"></button></div>
@@ -187,7 +198,7 @@
           <p id="limit" hidden>At capacity. Births resume when space opens.</p>
         </section>
         <section class="stock">
-          <h3>Island resources</h3>
+          <h3>World resources</h3>
           <button data-resource="food"><span data-icon="Wheat">Food</span><strong id="food-count"></strong><span class="gauge"><i id="food-bar"></i></span></button>
           <button data-resource="water"><span data-icon="Droplet">Water</span><strong id="water-count"></strong><span class="gauge"><i id="water-bar"></i></span></button>
         </section>
@@ -211,9 +222,8 @@
           </div>
         </section>
         <section>
-          <div class="pair"><h3>Island construction</h3><small id="building-count"></small></div>
+          <div class="pair"><h3>World construction</h3><small id="building-count"></small></div>
           <div id="building-sites" class="site-list"></div>
-          <p id="preview-note" hidden>Day 4 start · <button data-open="worlds">Create a Day 1 island</button></p>
         </section>
       </div>
       <div id="characters" class="page" hidden>
@@ -243,7 +253,7 @@
         <section class="plate pad log roster"><h2>Faiths</h2><p class="muted news-hint">Founders bring Christianity, Islam, Hinduism, Buddhism and Judaism. Anyone else may make up a faith. Tap a founder to follow them.</p><ol id="faith-list" aria-label="Faiths"><li>No faiths yet.</li></ol></section>
       </div>
       <div id="logbook" class="page" hidden>
-        <section class="plate pad log"><h2>Island news</h2><p class="muted news-hint">Tap a story to see where it happened.</p><div class="layer-tabs" aria-label="News filter"><button type="button" data-news="latest" aria-pressed="true">Latest</button><button type="button" data-news="milestones" aria-pressed="false">Milestones</button></div><ol id="events" aria-label="Island news"><li>Nothing yet. Press Play.</li></ol></section>
+        <section class="plate pad log"><h2>World news</h2><p class="muted news-hint">Tap a story to see where it happened.</p><div class="layer-tabs" aria-label="News filter"><button type="button" data-news="latest" aria-pressed="true">Latest</button><button type="button" data-news="milestones" aria-pressed="false">Milestones</button></div><ol id="events" aria-label="World news"><li>Nothing yet. Press Play.</li></ol></section>
         <section class="plate pad log roster" aria-labelledby="story-title">
           <h2 id="story-title">Life stories</h2>
           <p class="muted news-hint">Follow a person to read their life. The dispatch sums up the week; slide the day to read an earlier one.</p>
@@ -260,23 +270,19 @@
     </div>
     <button class="more" data-open="stats" data-icon="ChartNoAxesCombined">World statistics</button>
   </aside>
-  <button class="mobile-journal glass" id="mobile-panel" data-icon="BookOpen"><span id="short-title">Island journal</span><span id="mobile-living"></span></button>
+  <button class="mobile-journal glass" id="mobile-panel" data-icon="BookOpen"><span id="short-title">World journal</span><span id="mobile-living"></span></button>
 </main>
-<dialog id="worlds" aria-labelledby="worlds-title"><header><h2 id="worlds-title">Worlds</h2><button data-icon="X" data-close aria-label="Close"></button></header><div class="dialog-body"><h3>Current island</h3><p id="vitals" class="muted"></p>
+<dialog id="worlds" aria-labelledby="worlds-title"><header><h2 id="worlds-title">Worlds</h2><button data-icon="X" data-close aria-label="Close"></button></header><div class="dialog-body"><h3>Current world</h3><p id="vitals" class="muted"></p>
   <div class="line"><input id="save-name" type="text" maxlength="60" placeholder="Name this world" aria-label="Name this world"><button type="button" id="save" data-icon="Save" disabled>Save</button></div>
           <ol id="saved-list" class="saved" aria-label="Saved worlds"><li class="muted">Nothing saved yet.</li></ol>
           <div class="time-controls"><button type="button" id="export" data-icon="Download" class="quiet" disabled>Download file</button><button type="button" id="import" data-icon="FolderInput" class="quiet" disabled>Open a file</button><input id="import-file" type="file" accept=".json,.cz0,application/json" hidden></div>
           <p id="storage-status" class="status" role="status"></p>
   <p class="muted">Local saves stay in this browser. Download a file to move between versions or devices.</p>
-  <hr><h3>New island</h3>
+  <hr><h3>Start again</h3>
   <form id="config">
-    <div class="fields">
-      <label>World seed<input id="seed" type="number" min="0" max="4294967295" step="1" value="42" required></label>
-      <label>Size<select id="size"><option value="128">Small</option><option value="256" selected>Large</option><option value="512">Huge</option></select></label>
-      <label>Living limit<input type="number" required id="population" min="100" max="1024" value="512"></label>
-    </div>
-    <p class="muted">Save before switching islands. Unsaved progress will be lost.</p>
-    <button type="submit" id="reset" class="accent" data-icon="Plus">Create island</button>
+    <p>Massive · 2,048 × 2,048 tiles · 100 founders</p>
+    <p class="muted">Restart on Day 1 with the same continents and islands. Save first to keep your progress.</p>
+    <button type="submit" id="reset" class="accent" data-icon="Plus">New Massive world</button>
   </form></div></dialog>
 <dialog id="stats" aria-labelledby="stats-title"><header><h2 id="stats-title">World statistics</h2><button data-icon="X" data-close aria-label="Close"></button></header><div class="dialog-body"><section class="plate pad" aria-labelledby="trends-title">
           <h3 id="trends-title">Trends</h3>
@@ -285,13 +291,13 @@
           <ul id="trends-key" class="trend-key" aria-label="What the lines mean"><li class="muted">Waiting for the first days…</li></ul>
           <p id="trends-note" class="muted"></p>
         </section>
-  <dl class="readings"><div><dt>Alive</dt><dd data-copy="living">—</dd></div><div><dt>Died</dt><dd data-copy="deaths">—</dd></div><div><dt>Women</dt><dd id="females">—</dd></div><div><dt>Men</dt><dd id="males">—</dd></div><div><dt>Born on the island</dt><dd data-copy="births">—</dd></div><div><dt>Sick</dt><dd id="sick">—</dd></div><div><dt>Well supplied</dt><dd id="supplied">—</dd></div><div><dt>Shelters built</dt><dd data-copy="shelters">—</dd></div><div><dt>Stalls open</dt><dd id="businesses">—</dd></div><div><dt>Fights</dt><dd id="fights">—</dd></div><div><dt>Technologies</dt><dd id="technologies">—</dd></div><div><dt>Settlements with a leader</dt><dd data-copy="governments">—</dd></div><div><dt>Faiths</dt><dd id="religions">—</dd></div><div><dt>People with a faith</dt><dd id="believers">—</dd></div><div><dt>Wild herds</dt><dd id="game">—</dd></div><div><dt>Season</dt><dd id="season">—</dd></div><div><dt>Latest generation</dt><dd id="generation">—</dd></div><div class="wide"><dt>Time on the island</dt><dd class="small" id="date">—</dd></div></dl></div></dialog>
+  <dl class="readings"><div><dt>Alive</dt><dd data-copy="living">—</dd></div><div><dt>Died</dt><dd data-copy="deaths">—</dd></div><div><dt>Women</dt><dd id="females">—</dd></div><div><dt>Men</dt><dd id="males">—</dd></div><div><dt>Born on the world</dt><dd data-copy="births">—</dd></div><div><dt>Sick</dt><dd id="sick">—</dd></div><div><dt>Well supplied</dt><dd id="supplied">—</dd></div><div><dt>Shelters built</dt><dd data-copy="shelters">—</dd></div><div><dt>Stalls open</dt><dd id="businesses">—</dd></div><div><dt>Fights</dt><dd id="fights">—</dd></div><div><dt>Technologies</dt><dd id="technologies">—</dd></div><div><dt>Settlements with a leader</dt><dd data-copy="governments">—</dd></div><div><dt>Faiths</dt><dd id="religions">—</dd></div><div><dt>People with a faith</dt><dd id="believers">—</dd></div><div><dt>Wild herds</dt><dd id="game">—</dd></div><div><dt>Season</dt><dd id="season">—</dd></div><div><dt>Latest generation</dt><dd id="generation">—</dd></div><div class="wide"><dt>Time on the world</dt><dd class="small" id="date">—</dd></div></dl></div></dialog>
 <dialog id="time" aria-labelledby="time-title"><header><h2 id="time-title">Time & history</h2><button data-icon="X" data-close aria-label="Close"></button></header><div class="dialog-body"><h3>Advance time</h3><div class="time-controls" role="group" aria-label="Skip ahead"><button data-ticks="1" disabled>1 hour</button><button data-ticks="24" disabled>1 day</button><button data-ticks="720" disabled>30 days</button><button data-ticks="8760" disabled>1 year</button></div>
   <div class="rewind">
             <label for="rewind" class="muted">Go back in time <span id="rewind-label">now</span></label>
             <input id="rewind" type="range" min="0" max="0" value="0" step="1" disabled>
             <div class="time-controls"><button type="button" id="back-now" class="quiet" disabled>Return to now</button></div>
-          </div><p class="muted">Revisit recorded moments without changing the present. The first snapshot is taken after 50–200 hours, depending on island size.</p></div></dialog>
+          </div><p class="muted">Revisit recorded moments without changing the present. The first snapshot is taken after 200 hours on Massive. The last three checkpoints are kept.</p></div></dialog>
 <dialog id="identity" aria-labelledby="identity-title">
   <header><h2 id="identity-title">Shape a life</h2><button data-icon="X" data-close aria-label="Close"></button></header>
   <form id="edit-form" class="dialog-body">
@@ -300,26 +306,26 @@
     <button class="accent" type="submit" data-icon="Sparkles">Apply changes</button>
   </form>
 </dialog>
-<dialog id="help" aria-labelledby="help-title"><header><h2 id="help-title">Field guide</h2><button data-icon="X" data-close aria-label="Close"></button></header><div class="dialog-body"><h3>Living environment</h3><p>Open the weather indicator to preview a season, sky or time of day. Use live sky restores the island view. Forecasts change at noon and midnight. The Rain power refills water and shows a local shower for three simulated hours. The environment effects switch hides atmospheric effects and lighting.</p><h3>Living settlements</h3><p>Visit Villages to jump to a home, field or building site. Homes form hamlets at two houses, villages at five and towns at ten. Linked roads ease travel. Fields grow faster with water. Healthy adults within four steps can harvest ripe crops outside winter. In God mode, choose Plant field and tap unused plains or coast near a house. Undo reverses your last intervention.</p><h3>Explore</h3><p>Press Space to play or pause. Click land to zoom in, scroll or pinch to zoom, and drag to pan. Tap or drag the minimap to explore. Press F or use the gold crosshair to return to your selection. Press 0 to fit the island. Press H or tap the telescope for a cinematic view. Tap people to follow them. Use Escape or the exit button to bring the tools back. Use the layer controls to change what the map shows.</p>
+<dialog id="help" aria-labelledby="help-title"><header><h2 id="help-title">Field guide</h2><button data-icon="X" data-close aria-label="Close"></button></header><div class="dialog-body"><h3>Massive world</h3><p>The Atlas lists landmasses and their living populations. Select a name or a gold camp marker to visit. Choose World view to zoom back out. Use Create to place new people on empty islands. People can walk or teleport only within connected land in this world. Boats are not available yet.</p><h3>Living environment</h3><p>Open the weather indicator to preview a season, sky or time of day. Use live sky restores the world view. Forecasts change at noon and midnight. The Rain power refills water and shows a local shower for three simulated hours. The environment effects switch hides atmospheric effects and lighting.</p><h3>Living settlements</h3><p>Visit Villages to jump to a home, field or building site. Homes form hamlets at two houses, villages at five and towns at ten. Linked roads ease travel. Fields grow faster with water. Healthy adults within four steps can harvest ripe crops outside winter. In God mode, choose Plant field and tap unused plains or coast near a house. Undo reverses your last intervention.</p><h3>Explore</h3><p>Press Space to play or pause. Click land to zoom in, scroll or pinch to zoom, and drag to pan. Tap or drag the minimap to explore. Press F or use the gold crosshair to return to your selection. Press 0 to fit the world. Press H or tap the telescope for a cinematic view. Tap people to follow them. Use Escape or the exit button to bring the tools back. Use the layer controls to change what the map shows.</p>
   <p id="map-legend"></p><h3>God mode</h3>
   <p><b>Powers</b> · Tap land as often as you like. Create places a new adult up to the population limit. Escape cancels a tool. Undo reverses up to eight interventions before time advances.</p>
   <p><b>Terrain</b> · Click or drag to paint. Size is the brush diameter in tiles. Select Pan to move the camera. The map edge stays ocean. People, graves, shelters and omens stay on dry land.</p>
-  <p><b>Control</b> · Select a person and press Possess. Walk with WASD, arrow keys or the direction pad, or choose Walk to and tap land. Escape or Stop ends the walk. Each order advances one hour for everyone. Your person waits during Play until you release them. They still need food, water and rest. Use Teleport to cross water. Smite ends a mortal life. Choose a name marked † to revive them.</p>
+  <p><b>Control</b> · Select a person and press Possess. Walk with WASD, arrow keys or the direction pad, or choose Walk to and tap land. Escape or Stop ends the walk. Each order advances one hour for everyone. Your person waits during Play until you release them. They still need food, water and rest. On Massive, Teleport must stay on the same landmass. Smite ends a mortal life. Choose a name marked † to revive them.</p>
   <p><b>World</b> · Give everyone supplies and technology, make them immortal or freeze their needs. These effects persist when you switch modes.</p>
   <p><b>Divine</b> allows one sign per week. <b>Observe</b> lets the simulation run on its own.</p>
   <p><b>Rain</b> · Refill fresh water sources</p><p><b>Bounty</b> · Enrich food sources</p><p><b>Blight</b> · Remove food from the land</p><p><b>Omen</b> · Leave a sign for the people</p>
   <details class="intro" aria-label="How this works">
-      <summary>How to explore the island</summary>
+      <summary>How to explore the world</summary>
       <ol>
-        <li>Press <b>Play</b> to watch people work, rest and explore. Select a person to see their name and activity. Use <b>Island view</b> to find other groups. Zoom in to see individual people.</li>
+        <li>Press <b>Play</b> to watch people work, rest and explore. Select a person to see their name and activity. Use <b>World view</b> to find other groups. Zoom in to see individual people.</li>
         <li>People are born women or men. They can choose one partner or, if everyone agrees, more.</li>
         <li>Families have children, build shelters and open stalls. A sharp-minded person can invent tools, medicine or fire.</li>
         <li>A large settlement may choose a leader who sets how people help each other.</li>
-        <li>People hold the faiths they arrived with, or make up a new one. Choose a bigger island to give them room to settle.</li>
+        <li>People hold the faiths they arrived with, or make up a new one. Separate landmasses stay isolated until boat travel is available.</li>
         <li>You are not one of them. You may change the weather or leave a sign, but belief and choice stay theirs.</li>
         <li>The year has seasons. Forests regrow, soil tires, paths wear where people walk, herds wander, and settlements claim the land around them.</li>
       </ol>
-      <p>Time moves an hour at a time. The same settings and interventions replay exactly, so try another number for a different island.</p>
+      <p>Time moves an hour at a time. Your starting world and interventions replay exactly.</p>
     </details>
   <details><summary>Fonts and icons</summary><pre id="credits"></pre></details>
   <details class="nerd">

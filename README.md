@@ -1,16 +1,25 @@
 # Civilization Zero
 
-Civilization Zero starts with a deterministic, headless survival engine. One hundred autonomous founders explore a seeded mainland and try to stay alive on an island of 128, 256 or 512 squares. Food and water are finite, needs accrue every simulated hour, and the engine accounts for every unit gained, transferred, consumed, stolen or lost. People form households, open small stalls, fall ill, fight over scarce supplies, choose leaders, hold the faiths they arrived with and invent new ones. There are no scripted events or hidden supplies.
+Civilization Zero starts with 100 autonomous people on four continents. You can watch families and villages grow, follow a named person or take control of the landscape. Food and water are finite. The simulation accounts for every unit gained, transferred, consumed, stolen or lost.
+
+## Phase 6A.1 · Massive world
+
+The game opens paused on Day 1 in Eldermere. **Worlds → New Massive world** restarts the same 2,048 × 2,048 map with 100 founders and a living population limit of 512. Save first to keep the current world. Older imported saves keep their own maps and rules.
+
+- **Atlas** lists the populations of five continents and twelve islands. Choose a region or a gold camp marker to zoom in. **World view** or **0** returns to the whole map.
+- Avelor, Thalara, Koru and Serevan each start with 25 people. Meridia and the twelve islands start empty. Choose **Create** to start a new community on any patch of dry land.
+- Residents can only move across connected land. **Walk to**, direct steps and **Teleport** all respect the coastline. Diagonal contact does not count as a bridge. Painting a continuous strip of land opens a route. Cutting a channel closes it. Boatbuilding is still to come.
+- Massive saves compress the map. The game keeps three same-hour interventions for undo and the three most recent history checkpoints, spaced 200 hours apart.
 
 ## Phase 5D · Camera and animation polish
 
-Scroll over a map location or pinch with two fingers to zoom. Drag the map or the minimap to look around while keeping a resident selected. Press **F** or tap the gold crosshair to return. **0** fits the island. Use **H** or the telescope for cinematic view, where the clock and Play button stay available. Tap a person to follow them and use **Esc** or the close button to exit.
+Scroll over a map location or pinch with two fingers to zoom. Drag the map or the minimap to look around while keeping a resident selected. Press **F** or tap the gold crosshair to return. **0** fits the world. Use **H** or the telescope for cinematic view, where the clock and Play button stay available. Tap a person to follow them and use **Esc** or the close button to exit.
 
 Walking blends between outdoor and doorstep positions. New homes, harvests and divine signs briefly light up on the map. Reduced motion skips the camera transitions and event effects. Drag updates share a single animation frame, and following a stationary resident keeps the background still as other people move.
 
 ## Phase 5C · Living environment
 
-The **weather indicator** in the upper left shows the current sky or time of day. Open it for the next half-day forecast. Preview clear skies, clouds, rain or snow in any season and light, then choose **Use live sky** to follow the island clock. A preview only changes the view. The simulation continues if you leave it playing. Previews reset on world changes and history navigation.
+The **weather indicator** in the upper left shows the current sky or time of day. Open it for the next half-day forecast. Preview clear skies, clouds, rain or snow in any season and light, then choose **Use live sky** to follow the world clock. A preview only changes the view. The simulation continues if you leave it playing. Previews reset on world changes and history navigation.
 
 Dawn and dusk shift with the season. Look for wind-blown chimney smoke, spring petals, summer fireflies at night, drifting leaves in autumn and snowy rooftops in winter. The People and Towns layers show atmospheric lighting. Resource layers keep their original colors. Switch off **Environment effects** for an unobstructed view. Reduced motion and history views freeze the animations.
 
@@ -18,7 +27,7 @@ Natural weather is visual. The existing **Rain** power replenishes water and now
 
 ## Phase 5B · Living settlements
 
-The opening island runs for 78 simulated hours, then pauses on Day 4 at a busy village. **Worlds → Create island** starts on Day 1. Loading a save resumes at its saved hour.
+Loading a save resumes at its saved hour.
 
 Use **Villages** to visit named settlements, see nearby people and food harvested, or jump to individual fields and building sites. Choose **Map** and tap a settlement name to visit it. Watch foundations become timber frames, rafters and finished cottages. Larger settlements raise a pennant and add a clock. The founding house links to homes and fields by roads.
 
@@ -26,11 +35,11 @@ In God mode, choose **Plant field** and tap a green plus on the map. Use **Undo*
 
 ## Phase 5A · Living humans
 
-New worlds open at street level. Press **Play** to follow a named resident through a day. On the **People** layer, zoom in to see individual clothing, movement, food gathering, sharing, construction and rest. Name badges follow visible people and hide when crowded. Toggle **Names** to keep just the selected name. **Island view** returns to the map. Other layers keep their color keys and markers. The game respects reduced motion settings.
+Choose **Meet people** for a street-level view. Press **Play** to follow a named resident through a day. On the **People** layer, zoom in to see individual clothing, movement, food gathering, sharing, construction and rest. Name badges follow visible people and hide when crowded. Toggle **Names** to keep just the selected name. **World view** returns to the map. Other layers keep their color keys and markers. The game respects reduced motion settings.
 
 Tap a person or pick a name in **People** to see their portrait, activity and family. **Control → Edit** lets you change their name and traits. **Possess** takes over their actions. Use the arrows or WASD for single steps, **Walk to** for a route and **Release** to give back control. They wait during playback while possessed. Each manual action advances one hour.
 
-**God mode** starts enabled. Cast powers repeatedly, create adults, paint terrain, change the world rules or revive a person. **Undo** reverses up to eight interventions before the next hour. Select **Divine** for the original weekly signs or **Observe** to watch. Changes already made to the world persist.
+**God mode** starts enabled. Cast powers repeatedly, create adults, paint terrain, change the world rules or revive a person. **Undo** reverses up to three interventions before the next hour on Massive and eight in classic saves. Select **Divine** for the original weekly signs or **Observe** to watch. Changes already made to the world persist.
 
 Names come from the seed and stable ID. Children inherit a family name from a parent. Version 13 checks older files before upgrading numbered residents, while keeping your edits. To bring a world across local ports, use **Worlds → Download file** on the old site and **Worlds → Open a file** on the new one. Keep a copy for your older build.
 
@@ -42,21 +51,21 @@ Advance a few days and choose **Bonds**. **Find trust** and **Find a rivalry** j
 
 ## Generations and the living atlas
 
-Use **Worlds → Create island** to choose a living population limit from 100 to 1024 (default 512). Select **Lineage** to compare cohorts. Under **Follow a person**, select a generation to find a living representative, or an archived member if none survive. Follow family links across five generations. A dagger marks a deceased relative. Children can learn up to four resource locations from their parents.
+Select **Lineage** to compare cohorts. Under **Follow a person**, select a generation to find a living representative, or an archived member if none survive. Follow family links across five generations. A dagger marks a deceased relative. Children can learn up to four resource locations from their parents.
 
-Choose **Towns** for claimed land, tap unoccupied land to zoom and inspect local stocks, and use the **Fit island** crosshair to return to the island. The Weather button toggles decorative clouds, rain and snow. Seasonal terrain, elevation, paths and settlement claims come from the engine. Cosmetic weather never changes resources. The **Rain** intervention still affects real water stocks.
+Choose **Towns** for claimed land, tap unoccupied land to zoom and inspect local stocks, and use the **Fit world** crosshair to return to the map. The Weather button toggles decorative clouds, rain and snow. Seasonal terrain, elevation, paths and settlement claims come from the engine. Cosmetic weather never changes resources. The **Rain** intervention still affects real water stocks.
 
-Schema and rules 14 accept checkpoints from versions 10 through 14. Older worlds retain their original simulation history and begin growing settlements after the saved hour. Use a version 9 release for version 9 saves. The archive grows with population history and portable saves are limited to 16 MiB. Survival over many generations depends on the island and its people.
+This build reads checkpoints from versions 10 through 15. Massive uses version 15. Older worlds retain their original simulation history and begin growing settlements after the saved hour. Use a version 9 release for version 9 saves. The archive grows with population history and portable saves are limited to 16 MiB. Survival over many generations depends on local conditions.
 
 ## Run it
 
 Install dependencies and run **npm run dev** for the local website. **npm run standalone** creates a self-contained HTML game in the dist folder. It includes Cinzel, DM Sans and Lucide, with licenses in the field guide.
 
 - Press **Play** or Space to advance. Switch between 1×, 3× and 8×. Select the date or fast-forward icon to jump ahead or view earlier snapshots. The simulation pauses when the tab is hidden.
-- Click the terrain to zoom, use the wheel or + and − keys, then drag to pan. Tap the miniature overview to move to a different location. Press 0 to fit the island.
-- Open **People** for family histories, health and faiths, **Chronicle** for events and life stories, or **World statistics** for trends and resource readings. On phones, use the island name to open the journal.
+- Click the terrain to zoom, use the wheel or + and − keys, then drag to pan. Tap the miniature overview to move to a different location. Press 0 to fit the world.
+- Open **People** for family histories, health and faiths, **Chronicle** for events and life stories, or **World statistics** for trends and resource readings. On phones, use the world name to open the journal.
 - Choose Rain, Bounty, Blight or Omen, then tap land. Escape cancels the selected power. Divine mode shares a seven-day cooldown across these powers.
-- Open **Worlds** to save, import, export or create an island. Download a file before switching sites. Local libraries are browser-specific. The game does not autosave.
+- Open **Worlds** to save, import, export or restart the Massive world. Download a file before switching sites. Local libraries are browser-specific. The game does not autosave.
 - Use **Field guide → For researchers** for fingerprint verification. Long runs and event exports use the CLI.
 
 Use Node.js 24 to run the CLI. The CLI and Node tests use native TypeScript stripping and require no installed packages. Install the pinned development tools for the browser build and type check.
@@ -91,4 +100,4 @@ The baseline gate is at least 60 founders alive at tick 720 per fixed seed. It i
 - `apps/cli`: headless generation, batch execution, JSON Lines and replay.
 - `apps/diagnostics`: a small Worker-backed browser view using the same engine.
 
-People are born women or men. They form households by consent, can take more than one partner if everyone agrees, build shelters, rescue their children with supplies, open and inherit stalls, fall ill, fight over supplies, discover toolmaking, medicine and fire, choose leaders, hold or invent faiths, split over a sign, and die of deprivation, wounds, illness, or old age. Each adult also writes a daily plan that nudges what they already want to do. The year turns through four seasons, the land regrows and tires, paths wear where people walk, settlements claim their surroundings, and wild herds wander and can be hunted. Births, discoveries, faiths and governments depend on local conditions and are not guaranteed. Islands come in three sizes (128, 256 or 512 squares wide). Deaths free population slots. IDs and ancestry persist in the archive. Stone, predators and fishing are not modelled yet. States beyond settlement leaders and AI narratives remain future work.
+People are born women or men. They form households by consent, can take more than one partner if everyone agrees, build shelters, rescue their children with supplies, open and inherit stalls, fall ill, fight over supplies, discover toolmaking, medicine and fire, choose leaders, hold or invent faiths, split over a sign, and die of deprivation, wounds, illness, or old age. Each adult also writes a daily plan that nudges what they already want to do. The year turns through four seasons, the land regrows and tires, paths wear where people walk, settlements claim their surroundings, and wild herds wander and can be hunted. Births, discoveries, faiths and governments depend on local conditions and are not guaranteed. The headless test scenarios still use the classic island sizes. Deaths free population slots. IDs and ancestry persist in the archive. Stone, predators and fishing are not modelled yet. States beyond settlement leaders and AI narratives remain future work.

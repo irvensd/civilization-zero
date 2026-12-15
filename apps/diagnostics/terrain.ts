@@ -1,4 +1,5 @@
 import { mix32 } from '../../packages/sim-core/random.ts';
+import { MASSIVE } from '../../packages/sim-core/model.ts';
 import type { Season } from '../../packages/sim-core/model.ts';
 
 const mix = (a:number, b:number, t:number) => a + (b-a)*t;
@@ -35,7 +36,9 @@ function at(x:number,y:number) {
 // This surface is visual only. The coastline and biome at a tile's centre stay tied to the world grid.
 export function landscape(canvas: HTMLCanvasElement, terrain: Uint8Array, elevation: Uint8Array,
   size: number, season: Season, closeup?: HTMLCanvasElement) {
-  const width = 1536, scale = width / size;
+  // Massive needs one sample per tile so narrow channels survive at street zoom.
+  const massive = size === MASSIVE;
+  const width = massive ? size : 1536, scale = width / size;
   canvas.width = canvas.height = width;
   const ctx = canvas.getContext('2d')!;
   const img = ctx.createImageData(width, width), data = img.data;
@@ -48,12 +51,12 @@ export function landscape(canvas: HTMLCanvasElement, terrain: Uint8Array, elevat
   for (let y=0, i=0;y<width;y++) for (let x=0;x<width;x++,i++) {
     const px = Math.max(0,Math.min(size-1.001,(x+.5)/scale-.5));
     const py = Math.max(0,Math.min(size-1.001,(y+.5)/scale-.5));
-    const d = sample(coast, size, px, py);
+    const d = massive ? coast[i] : sample(coast, size, px, py);
     const grain = mix32(i ^ 422)/2147483648-1;
     let r,g,b;
-    if (d < -.6) {
+    if (d < (massive ? 0 : -.6)) {
       const wave = at(x/28,y/8)*.45 + at(x/13,y/3)*.26 + grain*.15;
-      const depth = Math.max(0,(-d-.6)*scale + wave*2);
+      const depth = Math.max(0,(-d-(massive ? 0 : .6))*scale + wave*(massive ? .6 : 2));
       const shelf = 1/(1+depth*depth/620), shallows = 1/(1+depth*depth/45);
       const swell = 3*wave + 6*at(x/80,y/100);
       const foam = Math.max(0,1-depth/2)*105 + (Math.abs(depth-7)<.9 || Math.abs(depth-15)<.65 ? 32 : 0);
@@ -62,7 +65,7 @@ export function landscape(canvas: HTMLCanvasElement, terrain: Uint8Array, elevat
       b=70+77*shelf+46*shallows+swell+foam;
       data[i*4+3] = 255*clamp(Math.min(x,y,width-1-x,width-1-y)/55);
     } else {
-      const h = sample(elevation,size,px,py);
+      const h = massive ? elevation[i] : sample(elevation,size,px,py);
       const broad = at(x/65,y/65), detail = at(x/17,y/15), fine = at(x/4,y/4);
       const forest = clamp(.12 + sample(woods,size,px,py)*.8 + detail*.29 + broad*.15);
       const mountain = smooth(clamp((h-115+17*broad+9*detail)/58));
@@ -70,10 +73,10 @@ export function landscape(canvas: HTMLCanvasElement, terrain: Uint8Array, elevat
       const z = h*.9 + mountain*(ridge*67+detail*5+fine*1.2) + (1-mountain)*(detail*2 + fine*1.5);
       peaks[i] = z;
       const slope = d>1 ? (z-peaks[i-1])*1.4 + (z-peaks[i-width])*.75 : 0;
-      const light = Math.max(-.75,Math.min(.83,slope*.095)) + grain*.046 + broad*.1 + detail*.105;
+      const light = Math.max(-.75,Math.min(.83,slope*(massive ? .047 : .095))) + grain*.046 + broad*.1 + detail*.105;
       const snow = clamp((h+ridge*60+detail*15+fine*5-(winter ? 155 : 235))/26);
       const beach = terrain[Math.round(py)*size+Math.round(px)] === 1 ? .72 + fine*.14 : 0;
-      const sand = Math.max(beach, smooth(clamp(1-(d-.2)*scale/10 + fine*.24+grain*.11)));
+      const sand = Math.max(beach, smooth(clamp(1-(d-.2)*scale/(massive ? 3 : 10) + fine*.24+grain*.11)));
       const stone = 1-snow;
       const value = 1 - light;
       r=mix(mix(meadow[0],pines[0],forest),143*stone+239*snow,mountain)*value;

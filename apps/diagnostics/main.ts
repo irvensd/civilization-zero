@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { villageAt } from './settlements.ts';
-import { villagePanel, featured } from './village-panel.ts';
+import { villagePanel } from './village-panel.ts';
 import { stage } from '../../packages/sim-core/villages.ts';
 import { human, appearance, activity } from './humans.ts';
 import credits from './credits.txt?raw';
@@ -8,7 +8,7 @@ import { cover, decorate, icon } from './art.ts';
 import { profile, strongest } from './relationships.ts';
 import { navigation } from './navigation.ts';
 import { skyPanel } from './sky-panel.ts';
-import { ageAt, HOURS_PER_DAY, HOURS_PER_YEAR } from '../../packages/sim-core/model.ts';
+import { MASSIVE, ageAt, HOURS_PER_DAY, HOURS_PER_YEAR } from '../../packages/sim-core/model.ts';
 import type { WorldEvent } from '../../packages/sim-core/model.ts';
 import { godTools } from './god.ts';
 import './authority.css';
@@ -27,7 +27,6 @@ const motion = matchMedia('(prefers-reduced-motion: reduce)');
 atlas.reduced = motion.matches;
 motion.onchange = () => { atlas.reduced = motion.matches; redraw(); };
 const status = get('status');
-const seed = get<HTMLInputElement>('seed');
 const reset = get<HTMLButtonElement>('reset');
 const verify = get<HTMLButtonElement>('verify');
 const play = get<HTMLButtonElement>('play');
@@ -40,8 +39,6 @@ const newsButtons = [...document.querySelectorAll<HTMLButtonElement>('button[dat
 const sickList = get('sick-list');
 const deathList = get('death-list');
 const faithList = get('faith-list');
-const population = get<HTMLInputElement>('population');
-const size = get<HTMLSelectElement>('size');
 const storyDay = get<HTMLInputElement>('story-day');
 const storyDayLabel = get('story-day-label');
 const storyPlace = get('story-place');
@@ -96,7 +93,7 @@ const tools = godTools({
 function controls() {
   const locked = busy || playing;
   const viewingPast = world !== null && world.viewing !== null;
-  reset.disabled = seed.disabled = size.disabled = population.disabled = locked;
+  reset.disabled=locked;
   for (const button of [...buttons, verify]) button.disabled = locked || !world || viewingPast;
   tools.controls((busy && !playing) || !world || viewingPast);
   play.disabled = viewingPast || !world?.summary.living || (busy && !playing);
@@ -164,7 +161,8 @@ function renderMap() {
     get<HTMLButtonElement>('rival').disabled = !strongest(world.people, -1);
   }
   atlas.draw(world, layer, following, place, trails, zoom);
-  get('camera').lastChild!.textContent = zoom === 'whole' ? 'Meet people' : 'Island view';
+  atlas.planet.highlight(following!==null ? world.people[following-1]?.tile??null : place);
+  get('camera').lastChild!.textContent = zoom === 'whole' ? 'Meet people' : 'World view';
   get('show-names').hidden = !atlas.showingPeople;
   get('return-focus').hidden=!atlas.detached && zoom!=='whole';
   get('locate').hidden = zoom === 'whole';
@@ -422,7 +420,7 @@ function renderPeople() {
     religion.tenet === 'wander' ? 'wandering' : 'keeping';
   const faiths = world.religions.map(religion => ({ religion, count: followers.get(religion.id) ?? 0 }))
     .sort((a, b) => b.count - a.count || a.religion.id - b.religion.id)
-    .map(({ religion, count }) => [religion.founder, `${religion.name} · ${religion.kind === 'invented' ? 'made up on the island' : 'brought by the founders'}`,
+    .map(({ religion, count }) => [religion.founder, `${religion.name} · ${religion.kind === 'invented' ? 'made up on this world' : 'brought by the founders'}`,
       ` · ${count} ${count === 1 ? 'follower' : 'followers'} · ${faithLabel(religion)}`] as [number, string, string]);
   roster(faithList, faiths, 'No faiths yet.');
 }
@@ -483,21 +481,21 @@ function renderTrends() {
   const viewingPast = world !== null && world.viewing !== null;
   trendsNote.textContent = viewingPast ? 'The lines pause while you look back at an earlier day.'
     : latest ? `The lines follow the live world from day 1. Latest point: day ${Math.floor(latest.tick / HOURS_PER_DAY) + 1}.`
-    : 'The lines begin when the island starts to play.';
+    : 'The lines begin when the world starts to play.';
 }
 function update(snapshot: Snapshot) {
   if (snapshot.fresh) {
-    place = snapshot.demo ? featured(snapshot)?.center ?? null : null;
-    get('preview-note').hidden=!snapshot.demo;
-    following = snapshot.summary.tick===0 && !snapshot.people[25]?.death ? 26 : null;
+    place=null;
+    following = snapshot.size!==MASSIVE && snapshot.summary.tick===0 && !snapshot.people[25]?.death ? 26 : null;
     zoom = following || place!==null ? 'street' : 'whole';
     layer = 'people';
     for (const btn of layerButtons) btn.setAttribute('aria-pressed',String(btn.dataset.layer === layer));
-    page(following ? 'characters' : place!==null ? 'villages' : 'summary',false);
+    get('atlas-tab').hidden=snapshot.size!==MASSIVE;
+    page(snapshot.size===MASSIVE?'geography':following?'characters':'summary',false);
     hideMobile();
     get<HTMLDialogElement>('worlds').close();
     cover(get<HTMLCanvasElement>('cover'), snapshot.seed);
-    get('world-id').textContent = 'ISLAND  /  ' + String(snapshot.seed).padStart(3,'0');
+    get('world-id').textContent = snapshot.size===MASSIVE?'MASSIVE  /  2,048 × 2,048':'ISLAND  /  ' + String(snapshot.seed).padStart(3,'0');
     const names = ['Windhaven','Valoria','Eldermere','Silverfen','Aurelia','Greenfall','Solstice','Ashen Bay','Evermist','Ithara'];
     get('island-name').textContent = get('short-title').textContent = names[snapshot.seed % names.length];
     trails.clear();
@@ -517,6 +515,7 @@ function update(snapshot: Snapshot) {
     familyKey = ''; listKey = ''; delete get('person-social').dataset.key;
   }
   world = snapshot;
+  atlas.planet.update(snapshot);
   skies.update(snapshot);
   const { summary } = world;
   if (snapshot.viewing === null) { trends.sample(snapshot); trends.draw(); }
@@ -545,7 +544,6 @@ function update(snapshot: Snapshot) {
   get('season').textContent = summary.season.charAt(0).toUpperCase() + summary.season.slice(1);
   journal(snapshot);
   get('vitals').textContent = summary.living + ' / ' + summary.populationLimit + ' alive · ' + summary.births + ' births · ' + summary.deaths + ' deaths';
-  if (snapshot.fresh) { population.value = String(summary.populationLimit); size.value = String(snapshot.size); seed.value = String(snapshot.seed); }
   get('date').textContent = `${summary.season.charAt(0).toUpperCase() + summary.season.slice(1)}, year ${summary.year}, day ${summary.day}, ${String(summary.hour).padStart(2, '0')}:00`;
   get('limit').hidden = !summary.atCapacity;
   if (snapshot.terrain || optionsCount !== world.people.length || get('cohorts').dataset.deaths !== String(summary.deaths)) {
@@ -569,7 +567,7 @@ function update(snapshot: Snapshot) {
     }
   }
   if (optionsCount > world.people.length) { picker.length = 1; optionsCount = 0; }
-  get('digest').textContent = world.digest;
+  get('digest').textContent = world.digest || 'Check replay to calculate the current fingerprint.';
   for (let i = optionsCount; i < world.people.length; i++) picker.add(new Option(world.people[i].name, String(world.people[i].id)));
   for (const a of world.people) {
     const name = (a.death ? '† ' : '') + a.name;
@@ -591,6 +589,7 @@ worker.onmessage = ({ data }: MessageEvent<Reply>) => {
     stop(); report(data.message, true); refreshSaved(); return;
   }
   if (data.type === 'verified') {
+    get('digest').textContent=data.digest;
     report(data.matches ? 'Replay matches: the same map number gave exactly the same world.' : 'Replay did not match.', !data.matches);
     controls(); return;
   }
@@ -599,7 +598,7 @@ worker.onmessage = ({ data }: MessageEvent<Reply>) => {
     const asFile = pendingSave === 'download';
     pendingSave = null;
     if (asFile) {
-      download({ name: saveName.value.trim() || `Island ${data.seed}`, text: data.text });
+      download({ name: saveName.value.trim() || `World ${data.seed}`, text: data.text });
       report('File ready to download.'); controls();
     } else void storeWorld(data);
     return;
@@ -616,7 +615,7 @@ worker.onmessage = ({ data }: MessageEvent<Reply>) => {
 };
 
 async function storeWorld(saved: { text: string; tick: number; seed: number; size: number; people: number }) {
-  const name = saveName.value.trim() || `Island ${saved.seed}, day ${Math.floor(saved.tick / HOURS_PER_DAY) + 1}`;
+  const name = saveName.value.trim() || `World ${saved.seed}, day ${Math.floor(saved.tick / HOURS_PER_DAY) + 1}`;
   const entry = { name, saved: Date.now(), tick: saved.tick, seed: saved.seed, size: saved.size, people: saved.people, text: saved.text };
   try {
     await browserStorage.put(entry);
@@ -650,7 +649,7 @@ async function refreshSaved() {
       name.className = 'saved-name';
       name.append(entry.name);
       const meta = document.createElement('span'); meta.className = 'saved-meta';
-      meta.textContent = `Island ${entry.seed} · day ${Math.floor(entry.tick / HOURS_PER_DAY) + 1} · ${entry.size} × ${entry.size}`;
+      meta.textContent = `World ${entry.seed} · day ${Math.floor(entry.tick / HOURS_PER_DAY) + 1} · ${entry.size} × ${entry.size}`;
       name.append(meta);
       load.type = 'button'; load.className = 'quiet'; load.textContent = 'Open';
       remove.type = 'button'; remove.className = 'quiet'; remove.textContent = 'Remove';
@@ -688,7 +687,7 @@ backNow.addEventListener('click', () => {
   stop();
   request({ command: 'rewind', tick: liveNow(world) }, 'Returning to today…');
 });
-saveButton.addEventListener('click', () => { stop(); pendingSave = 'keep'; request({ command: 'save' }, 'Saving this island…'); });
+saveButton.addEventListener('click', () => { stop(); pendingSave = 'keep'; request({ command: 'save' }, 'Saving this world…'); });
 exportButton.addEventListener('click', () => {
   if (!world) return;
   stop();
@@ -726,9 +725,18 @@ function visit(tile:number) {
   panel.update(world,tile);
   setLayer('people');setZoom('street');hideMobile();
 }
+atlas.planet.visit=tile=>{
+  if(!world) return;
+  if (tools.choosingDestination) {
+    atlas.center(tile % world.size + .5, Math.floor(tile / world.size) + .5);
+  } else {
+    tools.cancel();follow(null);atlas.reset();place=tile;
+  }
+  setLayer('people');setZoom('detail');hideMobile();
+};
 const panel=villagePanel(visit);
 get('scan-villages').onclick=()=>{tools.cancel();follow(null);setLayer('lands');setZoom('whole');hideMobile();};
-get('config').addEventListener('submit', event => { event.preventDefault(); stop(); request({ command: 'new', populationLimit: population.valueAsNumber, seed: seed.valueAsNumber, size: Number(size.value) }, 'Making a new island…'); });
+get('config').addEventListener('submit', event => { event.preventDefault(); stop(); request({command:'new'},'Charting continents and oceans…'); });
 for (const button of buttons) button.addEventListener('click', () => request({ command: 'advance', ticks: Number(button.dataset.ticks) }, 'Skipping ahead…'));
 verify.addEventListener('click', () => request({ command: 'verify' }, 'Replaying from the very start…'));
 for (const side of [1, -1] as const) {
@@ -753,12 +761,15 @@ get('show-names').onclick = () => {
 };
 get('camera').onclick = () => {
   if (!world) return;
-  if (zoom !== 'whole') { overview.click(); return; }
+  if (zoom !== 'whole') { overview.click(); if(world.size===MASSIVE) page('geography',false); return; }
   tools.cancel();
   const a = world.people.find(p=>p.id === (world?.god?.controlled ?? 26) && !p.death) ?? world.people.find(p=>!p.death);
   if (a) { follow(a.id); setLayer('people'); setZoom('street'); if (!phone.matches) page('characters'); }
 };
-overview.addEventListener('click', () => { follow(null); setZoom('whole'); });
+overview.addEventListener('click', () => {
+  if (!tools.choosingDestination) follow(null);
+  setZoom('whole');
+});
 const cinema=get('cinema');
 function cinematic(on:boolean) {
   if(!world) return;
@@ -784,6 +795,8 @@ atlas.canvas.addEventListener('click', event => {
   if (busy && tools.targeting) return;
   if (nav.dragged) return;
   if (tools.click(event)) return;
+  const region=atlas.findRegion(event);
+  if(region!==undefined) {atlas.planet.visit?.(region);return;}
   const center=atlas.findSettlement(event);
   if(center!==undefined) { visit(center);if(!atlas.scenic) page('villages',!phone.matches);return; }
   const id = atlas.findPerson(event, world);
@@ -807,7 +820,7 @@ for (const button of newsButtons) button.addEventListener('click', () => {
   renderNews(true);
 });
 storyDay.addEventListener('input', () => { storyDay.dataset.touched = 'yes'; renderStory(); });
-request({ command: 'new', demo:true, populationLimit: population.valueAsNumber, seed: seed.valueAsNumber, size: Number(size.value) }, 'Making the island…');
+request({command:'new'},'Charting continents and oceans…');
 
 const phone = matchMedia('(max-width: 940px)');
 function hideMobile() { document.body.classList.remove('sheet'); }
@@ -885,7 +898,7 @@ function journal(snapshot: Snapshot) {
   get('generation-label').textContent='Gen. '+s.generation;
   for(const label of document.querySelectorAll<HTMLElement>('[data-copy]')) label.textContent=get(label.dataset.copy!).textContent;
   for (const resource of ['food','water'] as const) {
-    const total=s.onLand[resource], cap=snapshot[resource].capacity.reduce((sum,n)=>sum+n,0);
+    const total=s.onLand[resource], cap=snapshot[resource].totalCapacity;
     get(resource+'-count').textContent=total.toLocaleString('en-US');
     get(resource+'-bar').style.width=(cap?100*total/cap:0)+'%';
     get(resource+'-count').parentElement!.title=total+' of '+cap+' on land. Show '+resource+' layer';
@@ -909,7 +922,7 @@ function journal(snapshot: Snapshot) {
   if (!stories.length) {
     const row=document.createElement('li'), text=document.createElement('div'), date=document.createElement('small');
     date.textContent='Day 1 · 00:00';
-    text.append('100 founders arrived on the island.',date);
+    text.append('100 founders arrived on this world.',date);
     row.append(icon('Footprints'),text);recent.append(row);
   }
 }
@@ -926,7 +939,7 @@ function returnFocus() {
 get('return-focus').onclick=returnFocus;
 function showHover(e:PointerEvent) {
   if(!world || atlas.scenic) return;
-  const tile=atlas.findTile(e), id=tools.targeting ? null : atlas.findPerson(e,world);
+  const tile=atlas.findTile(e,world.size===MASSIVE), id=tools.targeting ? null : atlas.findPerson(e,world);
   if (id===null && (tile===null || playing)) return;
   hover.textContent=id===null?atlas.describe(tile!,world):world.people[id-1].name+' · '+activity(world.people[id-1],world.god?.controlled===id);
   hover.hidden=false;

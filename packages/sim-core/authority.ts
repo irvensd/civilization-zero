@@ -1,7 +1,8 @@
+import { landIndex } from './geography.ts';
 import { plantField, repairLand } from './villages.ts';
 import { personName } from './names.ts';
 import { integer, object } from './config.ts';
-import { DIVINE_POWERS, HOURS_PER_YEAR, LAND, LOAD_LIMIT, MAX_HEALTH, RELIGION_LIMIT, SEXES, TECHS, gameCapacity, woodCapacity } from './model.ts';
+import { DIVINE_POWERS, HOURS_PER_YEAR, LAND, LOAD_LIMIT, MASSIVE, MAX_HEALTH, RELIGION_LIMIT, SEXES, TECHS, gameCapacity, woodCapacity } from './model.ts';
 import type { Agent, Divine, Intent, Sex, State } from './model.ts';
 import { personality } from './personality.ts';
 import { mix32 } from './random.ts';
@@ -193,6 +194,10 @@ export function intervene(state: State, cmd: Exclude<GodCommand, { type: 'sign' 
   if (!a || Boolean(a.death) !== revive) throw new Error(revive ? 'Choose a deceased person.' : 'Choose a living person.');
   let message: string;
   if (cmd.type === 'teleport') {
+    if(config.size===MASSIVE) {
+      const {ids}=landIndex(state.grid.terrain,config.size);
+      if(ids[a.tile]!==ids[cmd.tile]) throw new Error('A boat is needed to cross open water. Choose the same landmass.');
+    }
     a.tile = cmd.tile;
     a.goal = null;
     message = 'Teleported';

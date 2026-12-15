@@ -1,4 +1,4 @@
-import { FOUNDERS, MAX_LIVING, MAX_TICK } from './model.ts';
+import { MASSIVE, FOUNDERS, MAX_LIVING, MAX_TICK } from './model.ts';
 import type { WorldConfig } from './model.ts';
 
 export function object(value: unknown, label: string): Record<string, unknown> {
@@ -27,8 +27,8 @@ export function resolveConfig(input: unknown = {}): WorldConfig {
   function read(key: keyof WorldConfig, min: number, max: number) {
     return integer(Object.hasOwn(settings, key) ? settings[key] : DEFAULT_CONFIG[key], min, max, key);
   }
-  const size = read('size', 128, 512);
-  if (size !== 128 && size !== 256 && size !== 512) throw new Error('size must be 128, 256 or 512');
+  const size = read('size', 128, MASSIVE);
+  if (size !== 128 && size !== 256 && size !== 512 && size!==MASSIVE) throw new Error('Unsupported world size');
   return {
     ...(Object.hasOwn(settings,'villagesAfter') ? { villagesAfter:integer(settings.villagesAfter,0,MAX_TICK,'villagesAfter') } : {}),
     socialAfter: read('socialAfter', 0, MAX_TICK), populationLimit: read('populationLimit', FOUNDERS, MAX_LIVING), seed: read('seed', 0, 0xffffffff), size, ruggedness: read('ruggedness', 0, 100),

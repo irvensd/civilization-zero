@@ -141,7 +141,7 @@
 .views button{font-size:12px}
 #villages .pair h3{margin:0}
 #villages .pair{margin-bottom:10px}
-#villages .pair small,#village-stage,#preview-note,.site-list{color:var(--muted);font-size:12px}
+#villages .pair small,#village-stage,.site-list{color:var(--muted);font-size:12px}
 #village-list{width:100%;font-size:16px;font-weight:700;color:#ffe4ac;padding:9px 11px;background:#223339;border:1px solid #fac87545}
 #village-stage{margin:8px 0 13px}
 .local-stats,.visit-row{display:flex;gap:6px;margin-bottom:12px}
@@ -153,13 +153,11 @@
 .visit-row button{flex:1;padding:8px;background:#e9f8ff0a;border:1px solid var(--line)}
 #village-plant{color:#152e2a;background:#a5d8ac}
 #villages .visit-row{margin-bottom:19px}
-#scan-villages,#preview-note button{color:var(--gold);font-size:12px}
+#scan-villages{color:var(--gold);font-size:12px}
 .site-list{display:grid;gap:4px;overflow:auto;max-height:154px;scrollbar-width:thin}
 .site-list button{display:flex;justify-content:space-between;font-size:13px;padding:7px 10px;background:#b7eff709;border:1px solid #fcffff0b}
 .site-list button:hover,.visit-row button:hover{background:#e7bc692b}
 .site-list span{color:#f5cf85;font-size:12px}
-#preview-note{margin-top:12px}
-#preview-note button{display:inline-flex}
 .brush-options #radius{min-width:35px;flex:1}
 .brush-options{gap:5px}
 @media(max-width:380px){.views button{font-size:11px}.brush-options button{padding-inline:4px}}
@@ -203,3 +201,19 @@ body.cinematic .bar :is(h1,.tools,#skip,.speeds), body.cinematic :is(#journal,#m
 body.cinematic .ocean .zoom{bottom:max(16px,env(safe-area-inset-bottom));right:12px}
 body.cinematic .ocean:after{display:none}
 body.cinematic #cinema{border:none;height:36px;width:36px}
+
+#geography h3{margin:0}
+#geography .pair,#geography #island-count{margin-bottom:12px}
+#atlas-living{font-size:12px;color:#b2ddc6;display:flex;gap:5px;align-items:center}
+.region-list{display:grid;gap:6px}
+.region-list button{display:grid;grid-template-columns:42px minmax(0,1fr) auto 15px;gap:9px;padding:4px 8px 4px 4px;width:100%;text-align:left;border:1px solid #accde41a;background:#8cc7df09;border-radius:11px}
+.region-list button:hover,.region-list button.active{border-color:#f0c67c8c;background:#e4b25412}
+.region-list strong{font-size:14px;font-weight:650}
+.region-list span{color:#a9bfcf;font-size:12px}
+.region-list svg{width:15px;color:var(--gold)}
+.region-list canvas{width:41px;height:41px;filter:drop-shadow(0 2px 2px #061620)}
+.passage{display:flex;align-items:flex-start;gap:11px;font-size:13px;margin-top:15px;padding:12px;border-radius:10px;border:1px solid #83ccea27;background:#5bbeea0a}
+.passage svg,.passage b{color:#9fdcf5}
+.passage p{margin-top:3px;color:#afc4d4}
+.views:has(#atlas-tab:not([hidden])) button{font-size:clamp(10px,.85vw,12px)}
+@media(max-width:380px){.region-list button{gap:4px}.region-list strong{font-size:13px}.region-list span{font-size:11px}}

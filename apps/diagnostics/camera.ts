@@ -6,7 +6,11 @@ export function anchoredCenter(point:Point,dx:number,dy:number,scale:number):Poi
   return [point[0]-dx/scale,point[1]-dy/scale];
 }
 
-export function zoomSteps(fit:number,mobile:boolean) {
+export function zoomSteps(fit:number,mobile:boolean,massive=false) {
+  if(massive) {
+    const street=mobile?60:76;
+    return Array.from({length:6},(_,i)=>fit*(street/fit)**(i/5));
+  }
   return [fit,fit*2,fit*4,fit*8,fit*16,Math.max(22*fit,mobile?60:76)];
 }
 

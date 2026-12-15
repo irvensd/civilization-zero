@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { Simulation } from '../../packages/sim-core/simulation.ts';
 import { resolveConfig } from '../../packages/sim-core/config.ts';
-import { MAX_TICK, MAX_LIVING, MAX_PERSON_ID, VERSIONS } from '../../packages/sim-core/model.ts';
+import { MAX_TICK, MAX_LIVING, MAX_PERSON_ID, MASSIVE, PLANET_VERSIONS, VERSIONS } from '../../packages/sim-core/model.ts';
 import { decodeSave, encodeSave, MAX_SAVE_BYTES, stateDigest } from '../../packages/sim-format/checkpoint.ts';
 
 const usage = `Civilization Zero — headless survival kernel
@@ -91,7 +91,7 @@ async function main() {
     const replay = Simulation.replay(saved);
     const digest = await stateDigest(replay.snapshot());
     if (digest !== await stateDigest(saved)) throw new Error(`Replay diverged at tick ${replay.tick}: ${digest}`);
-    await output({ type: 'manifest', mode, versions: VERSIONS, config: saved.config, ...replay.summary(), digest, verified: true,
+    await output({ type: 'manifest', mode, versions: saved.config.size === MASSIVE ? PLANET_VERSIONS : VERSIONS, config: saved.config, ...replay.summary(), digest, verified: true,
       ...(inspect === null ? {} : { agent: replay.inspect(inspect) }) });
     return;
   }
@@ -105,7 +105,7 @@ async function main() {
   const state = sim.snapshot();
   const digest = await stateDigest(state);
   if (values.save) await save(values.save, state);
-  await output({ type: 'manifest', mode, versions: VERSIONS, config: state.config, ...sim.summary(), digest,
+  await output({ type: 'manifest', mode, versions: state.config.size === MASSIVE ? PLANET_VERSIONS : VERSIONS, config: state.config, ...sim.summary(), digest,
     ...(inspect === null ? {} : { agent: sim.inspect(inspect) }) });
 }
 

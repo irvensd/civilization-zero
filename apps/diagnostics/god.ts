@@ -1,3 +1,4 @@
+import { MASSIVE } from '../../packages/sim-core/model.ts';
 import { brushArea, TRAITS } from '../../packages/sim-core/authority.ts';
 import type { Brush, GodCommand, Order, Trait } from '../../packages/sim-core/authority.ts';
 import type { Divine } from '../../packages/sim-core/model.ts';
@@ -135,7 +136,7 @@ export function godTools(host: Host) {
     if (walking !== null) hint = 'Walking · ' + atlas.route.length + ' hours left · Esc to stop';
     else if (target === 'farm') hint=world?.villages.length?'Tap a green + to plant a field · Esc to stop':'Fields need a settlement first';
     else if (target === 'walk') hint = 'Tap a destination on connected land';
-    else if (target) hint = target === 'create' ? 'Tap land to create a person' : target === 'teleport' ? 'Tap land to teleport ' + person?.name
+    else if (target) hint = target === 'create' ? 'Tap land to create a person' : target === 'teleport' ? (world?.size===MASSIVE?'Tap the same landmass to teleport ':'Tap land to teleport ') + person?.name
       : 'Tap land to cast ' + target + (godMode ? ' · Tap again to repeat' : '');
     else if (brush) hint = 'Drag to paint · ' + brush + ' · Esc to stop';
     else if (controlled && (tab !== 'control' || !possessing)) hint = world!.people[controlled-1].name + ' is waiting · Return to Control to release';
@@ -282,6 +283,7 @@ export function godTools(host: Host) {
   const wipe = () => { stroke = null; atlas.preview(preview, new Set(), ''); };
   atlas.canvas.onpointercancel = wipe;
   return {
+    get choosingDestination() { return target === 'walk' || target === 'teleport'; },
     get targeting() { return !!(brush || target || walking !== null); },
     get painting() { return !!brush; },
     get stroking() { return !!stroke; },
@@ -319,7 +321,7 @@ export function godTools(host: Host) {
         const a = chosen();
         if (!a || host.world()?.god?.controlled !== a.id) { clear(); render(); return true; }
         const path = atlas.walk(a.tile, tile);
-        if (!path) { host.report('No land route. Use Teleport to cross the water.', true); return true; }
+        if (!path) { host.report(host.world()?.size===MASSIVE?'No land route. Crossing the sea requires a boat.':'No land route. Use Teleport to cross the water.', true); return true; }
         target = null;
         if (!path.length) { render(); return true; }
         walking = a.id;
@@ -331,8 +333,9 @@ export function godTools(host: Host) {
         pendingSelection = id;
         send({type:'create', id, tile, sex:id % 2 ? 'female' : 'male'});
       } else if (action === 'teleport') {
-        target = null;
-        if (chosen()) send({type:'teleport', id:chosen()!.id, tile});
+        const person=chosen();
+        if(person && !atlas.planet.connected(person.tile,tile)) host.report('A boat is needed to cross the sea. Choose the same landmass.',true);
+        else if(person) { target = null; send({type:'teleport', id:person.id, tile}); }
       } else if (god()) send({type:'sign', power:action, tile});
       else { target = null; host.send({command:'divine',power:action,tile}); }
       return true;

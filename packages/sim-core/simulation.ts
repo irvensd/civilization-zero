@@ -3,7 +3,7 @@ import { directIntent, intervene, readCommand } from './authority.ts';
 import type { GodCommand, Order } from './authority.ts';
 import { experience, socialDay } from './personality.ts';
 import { resolveConfig } from './config.ts';
-import { ADULT_AGE, CAUSES, CHRONICLE_LIMIT, DAYS_PER_YEAR, DIVINE_COOLDOWN, DIVINE_LIMIT, DIVINE_POWERS, DIVINE_RADIUS, HOURS_PER_DAY, HOURS_PER_YEAR, LAND, LOAD_LIMIT, MAX_DEBT, MAX_HEALTH, MAX_TICK, PATH_LIMIT, SHELTER_WOOD, SIGN_LIMIT, SIGN_MEMORY, SOIL_LIMIT, ageAt, gameCapacity, seasonAt, woodCapacity } from './model.ts';
+import { ADULT_AGE, CAUSES, CHRONICLE_LIMIT, DAYS_PER_YEAR, DIVINE_COOLDOWN, DIVINE_LIMIT, DIVINE_POWERS, DIVINE_RADIUS, HOURS_PER_DAY, HOURS_PER_YEAR, LAND, LOAD_LIMIT, MASSIVE, MAX_DEBT, MAX_HEALTH, MAX_TICK, PATH_LIMIT, SHELTER_WOOD, SIGN_LIMIT, SIGN_MEMORY, SOIL_LIMIT, ageAt, gameCapacity, seasonAt, woodCapacity } from './model.ts';
 import type { Agent, Cause, Divine, EventFact, Intent, Shelter, State, Summary, WorldEvent } from './model.ts';
 import { bucket, canShare, socialOptions, visitFamilies } from './community.ts';
 import { conflictOptions, fight } from './conflict.ts';
@@ -29,12 +29,18 @@ function lastSign(state: State): number | null {
   return null;
 }
 
+export function totalStock(stock:Uint8Array) {
+  let sum=0;
+  for(let i=0;i<stock.length;i++) sum+=stock[i];
+  return sum;
+}
+
 /** Read the current world or a historical snapshot without a live engine. */
 export function summarize(state: State): Summary {
   const { grid, agents, tick, businesses, tallies } = state;
   const onLand = { food: 0, water: 0 }, carried = { food: 0, water: 0 }, stored = { food: 0, water: 0 };
   for (const resource of RESOURCES) {
-    onLand[resource] = grid[resource].reduce((sum, value) => sum + value, 0);
+    onLand[resource] = totalStock(grid[resource]);
     for (const agent of agents) carried[resource] += agent[resource];
     for (const shop of businesses) stored[resource] += shop.stock[resource];
   }
@@ -55,9 +61,18 @@ export function summarize(state: State): Summary {
     generation: agents.reduce((max, a) => Math.max(max, a.generation), 1), shelters: state.shelters.filter(s => s.completed !== null).length,
     businesses: businesses.filter(shop => shop.closed === null).length, businessesFounded: businesses.length,
     technologies: state.tech.length, governments: state.governments.length, religions: state.religions.length,
-    season: seasonAt(tick), game: grid.game.reduce((sum, units) => sum + units, 0),
+    season: seasonAt(tick), game: totalStock(grid.game),
     nextSign: (lastSign(state) ?? -DIVINE_COOLDOWN) + DIVINE_COOLDOWN,
     ...tallies, populationLimit: state.config.populationLimit, atCapacity: agents.length - deaths >= state.config.populationLimit, onLand, carried, stored };
+}
+
+// Copy each typed layer directly. Structured cloning large nested buffers can
+// allocate an additional serialized copy of the entire planet.
+function copyState(state:State):State {
+  if(state.config.size!==MASSIVE) return structuredClone(state);
+  const {grid,...rest}=state;
+  const layers=Object.fromEntries(Object.entries(grid).map(([key,bytes])=>[key,bytes.slice()])) as State['grid'];
+  return {...structuredClone(rest),grid:layers};
 }
 
 export class Simulation {
@@ -99,7 +114,7 @@ export class Simulation {
 
   /** Hosts must validate imported snapshots with sim-format before restoring them. */
   static restore(state: State): Simulation {
-    return new Simulation(structuredClone(state));
+    return new Simulation(copyState(state));
   }
 
   /**
@@ -140,7 +155,7 @@ export class Simulation {
     const before = reversible && cmd.type !== 'order' ? this.snapshot() : null;
     const events = this.#intervene(cmd);
     if (before) {
-      if (this.#undo.length >= 8) this.#undo.shift();
+      if (this.#undo.length >= (state.config.size===MASSIVE?3:8)) this.#undo.shift();
       this.#undo.push(before);
     }
     if (!reversible) this.#undo.length = 0;
@@ -158,7 +173,7 @@ export class Simulation {
       if (state.god?.controlled !== cmd.id) throw new Error('Possess this person first.');
       const a = state.agents[cmd.id - 1];
       const choice = directIntent(a, state.config.size, cmd.action);
-      if (!state.grid.terrain[choice.tile]) throw new Error('Open water. Teleport to land across the sea.');
+      if (!state.grid.terrain[choice.tile]) throw new Error(state.config.size===MASSIVE?'Open water. Boatbuilding is needed to cross.':'Open water. Teleport to land across the sea.');
       state.divine.push({ tick: state.tick, tile: a.tile, power: 'god', command: cmd });
       try { return this.#applyTick(cmd.action); }
       catch (error) { this.#failed = true; throw error; }
@@ -304,7 +319,7 @@ export class Simulation {
 
   get tick(): number { this.#check(); return this.#state.tick; }
 
-  snapshot(): State { this.#check(); return structuredClone(this.#state); }
+  snapshot(): State { this.#check(); return copyState(this.#state); }
 
   inspect(id: number): Agent | null {
     this.#check();
@@ -412,7 +427,7 @@ export class Simulation {
       const marked = state.signs.some(mark => mark.tile === choice.tile && tick - mark.tick <= SIGN_MEMORY);
       const to = state.god?.controlled === agent.id ? choice.tile : firstStep(agent, choice.tile, config.size, tick,
         marked || choice.reason === 'village' ? cell => grid.terrain[cell] !== LAND.ocean : undefined);
-      const applied = to !== null && grid.terrain[to] !== LAND.ocean;
+      const applied = to !== null && tileDistance(agent.tile,to,config.size)===1 && !!grid.terrain[to];
       if (applied) {
         const kind = grid.terrain[to];
         const base = kind === LAND.highland ? 7 : 3;
@@ -522,8 +537,10 @@ export class Simulation {
     for (let i = beforeBirths; i < agents.length; i++) this.#living.push(agents[i]);
     state.tick = tick;
     this.#record(events);
+    // Bound rewind memory on the 44 MiB map, keeping the most recent checkpoints.
+    if(config.size===MASSIVE && tick%this.#snapshotEvery===0 && this.#snapshots.length>=3) this.#snapshots.shift();
     if (tick % this.#snapshotEvery === 0 && this.#snapshots.length < (state.config.size === 128 ? 40 : state.config.size === 256 ? 30 : 20)) {
-      this.#snapshots.push(structuredClone(state));
+      this.#snapshots.push(copyState(state));
     }
     return events;
   }
@@ -559,16 +576,16 @@ export class Simulation {
   viewAt(tick: number): State | null {
     this.#check();
     if (!Number.isSafeInteger(tick) || tick < 0 || tick > this.#state.tick) throw new Error('Cannot look back to that time.');
-    if (tick === this.#state.tick) return structuredClone(this.#state);
+    if (tick === this.#state.tick) return copyState(this.#state);
     let baseIndex = -1;
     for (let i = 0; i < this.#snapshots.length; i++) {
       if (this.#snapshots[i].tick <= tick) baseIndex = i;
       else break;
     }
     if (baseIndex < 0) return null;
-    const copy = new Simulation(structuredClone(this.#snapshots[baseIndex]));
+    const copy = new Simulation(copyState(this.#snapshots[baseIndex]));
     copy.#replayUntil(this.#state, tick);
-    return structuredClone(copy.#state);
+    return copyState(copy.#state);
   }
 
   /** Restore the live world to an earlier snapshot and replay forward to exactly `tick`. */
@@ -588,7 +605,7 @@ export class Simulation {
     // Discard snapshots newer than the target; they would no longer apply.
     this.#snapshots.splice(baseIndex + 1);
     // Rebuild the engine from the snapshot, then step forward tick by tick.
-    const rebuilt = new Simulation(structuredClone(this.#snapshots[baseIndex]));
+    const rebuilt = new Simulation(copyState(this.#snapshots[baseIndex]));
     rebuilt.#replayUntil(this.#state, tick);
     this.#undo.length = 0;
     this.#restore(rebuilt.#state);
