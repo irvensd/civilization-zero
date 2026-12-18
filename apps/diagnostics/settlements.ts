@@ -186,6 +186,15 @@ export function drawSettlements(c:Context,world:Snapshot,at:(tile:number)=>Point
     const roof=roofs[hall>=2?0:site.tile%roofs.length];
     stamp(site.tile,()=>{
       cottage(c,site.completed===null?site.wood:4,roof,hall,night);
+      const logs=halls.get(site.tile)?.boat?.timber??0;
+      if(u>=18) for(let i=0;i<logs;i++) {
+        const x=-35+(i%3)*6+Math.floor(i/3)*2,y=30-Math.floor(i/3)*5;
+        rect('#522f23',x,y-3,11,6);
+        rect('#bf773c',x,y-2,10,2);
+        dot('#46291e',x,y,3.4);
+        dot('#f9ce82',x,y,2.4);
+        dot('#ad6534',x,y,1);
+      }
       if(frosty(site.tile) && site.completed!==null) {
         const {path,dot}=brushes(c);
         path('#b6d4e5',0,-10,-33,15,-33,32,-10,8,-10);

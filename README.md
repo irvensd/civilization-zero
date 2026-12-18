@@ -2,6 +2,14 @@
 
 Civilization Zero starts with 100 autonomous people on four continents. You can watch families and villages grow, follow a named person or take control of the landscape. Food and water are finite. The simulation accounts for every unit gained, transferred, consumed, stolen or lost.
 
+## Phase 6A.3A · Boatbuilding discovery
+
+Choose **Villages** and visit a settlement. A hamlet with two or more houses needs a shoreline within six connected land steps of its founding house. Each noon, a nearby adult who is healthy, rested, fed and available can advance the design. Three study days unlock boatbuilding for that settlement. The panel records the inventor and discovery day.
+
+In daylight, residents cut wood and carry it back one log at a time. Eight logs complete the stockpile. To help, possess an adult, choose **Get wood** on a wooded tile, walk to the founding house and choose **Deliver timber**. The stacked logs appear beside the house. Changing the shoreline can pause work. Discovery and timber persist when the shore is restored. Boat construction and sea travel remain locked.
+
+New Massive worlds use save version 17. Version 16 saves start studying after import and retain their earlier history during replay. Earlier maps without regional ecosystems keep their existing rules.
+
 ## Phase 6A.2 · Continental ecosystems
 
 Open **Atlas → Resources** and select a sample to explore a continent. **Find a deposit** centers the camera on a tile that still has supplies. For an island, visit it under **Regions** first. On the People layer, zoom in to see native trees, fruit, wildlife and material deposits. The weather panel follows the local climate when you zoom in. Sky previews are visual.
@@ -16,7 +24,7 @@ Open **Atlas → Resources** and select a sample to explore a continent. **Find 
 
 Check **Villages** for project progress. During daylight, adults can walk to nearby deposits and spend five units in total on a permanent local improvement. To help, possess an adult, walk onto a deposit within six land steps of the founding house and use **Gather**. Regional materials run out. Forage and trees can regrow. All twelve islands have their own local stocks.
 
-New games use version 16. Older imports keep their original terrain, resources and simulation rules. Start a new Massive world to explore the ecosystems.
+Start a new Massive world to explore the ecosystems.
 
 ## Phase 6A.1 · Massive world
 
@@ -24,7 +32,7 @@ The game opens paused on Day 1 in Eldermere. **Worlds → New Massive world** re
 
 - **Atlas** lists the populations of five continents and twelve islands. Choose a region or a gold camp marker to zoom in. **World view** or **0** returns to the whole map.
 - Avelor, Thalara, Koru and Serevan each start with 25 people. Meridia and the twelve islands start empty. Choose **Create** to start a new community on any patch of dry land.
-- Residents can only move across connected land. **Walk to**, direct steps and **Teleport** all respect the coastline. Diagonal contact does not count as a bridge. Painting a continuous strip of land opens a route. Cutting a channel closes it. Boatbuilding is still to come.
+- Residents can only move across connected land. **Walk to**, direct steps and **Teleport** all respect the coastline. Diagonal contact does not count as a bridge. Painting a continuous strip of land opens a route. Cutting a channel closes it. Learning boatbuilding alone does not open a sea route.
 - Massive saves compress the map. The game keeps three same-hour interventions for undo and the three most recent history checkpoints, spaced 200 hours apart.
 
 ## Phase 5D · Camera and animation polish
@@ -71,7 +79,7 @@ Select **Lineage** to compare cohorts. Under **Follow a person**, select a gener
 
 Choose **Towns** for claimed land, tap unoccupied land to zoom and inspect local stocks, and use the **Fit world** crosshair to return to the map. The Weather button toggles decorative clouds, rain and snow. Seasonal terrain, elevation, paths and settlement claims come from the engine. Cosmetic weather never changes resources. The **Rain** intervention still affects real water stocks.
 
-This build reads checkpoints from versions 10 through 16. The first Massive maps use version 15. Older worlds retain their original simulation history and begin growing settlements after the saved hour. Use a version 9 release for version 9 saves. The archive grows with population history and portable saves are limited to 16 MiB. Survival over many generations depends on local conditions.
+This build reads checkpoints from versions 10 through 17. The first Massive maps use version 15. Older worlds retain their original simulation history and begin growing settlements after the saved hour. Use a version 9 release for version 9 saves. The archive grows with population history and portable saves are limited to 16 MiB. Survival over many generations depends on local conditions.
 
 ## Run it
 
@@ -104,7 +112,7 @@ npm run dev
 
 Run `npm run stress` with Node 22.18 or newer. It starts three seed-42 worlds with 100, 512 and 1,024 people. Extra people spawn in the founding camps to exercise crowded areas. The largest scenario overrides the population limit only in its test world. Standard games still start at 100 and cap at 512.
 
-For each world, the benchmark advances 800 hours with one live update per hour. It checks the final state against commit `ed6332b`, validates a save and reload, checks the three retained rewind points, then replays the last 200 hours and checks the state again. A mismatch fails the run. Review the reference digests when deliberately changing game rules.
+For each world, the benchmark advances 800 hours with one live update per hour. It checks the final state against the version 17 reference fingerprints, validates a save and reload, checks the three retained rewind points, then replays the last 200 hours and checks the state again. A mismatch fails the run. Review the reference digests when deliberately changing game rules.
 
 - `npm run stress -- 512 --profile` runs one population and includes the busiest functions by CPU sample count.
 - Each JSON record gives the median, 95th percentile and maximum time in milliseconds for ordinary steps and display preparation. Checkpoint steps are reported separately in chronological order. Patch sizes count only changed grid bytes.

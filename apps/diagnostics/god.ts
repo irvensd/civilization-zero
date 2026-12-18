@@ -1,3 +1,4 @@
+import { TIMBER_COST } from '../../packages/sim-core/boatbuilding.ts';
 import { ecosystems } from '../../packages/sim-core/ecosystems.ts';
 import { MASSIVE } from '../../packages/sim-core/model.ts';
 import { brushArea, TRAITS } from '../../packages/sim-core/authority.ts';
@@ -129,6 +130,9 @@ export function godTools(host: Host) {
     get('gifts').hidden = !person || !!person.death;
     get('orders').hidden = !possessing;
     const zone = person && world?.biome?.[person.tile];
+    const boat=world?.villages.find(v=>v.center===person?.tile)?.boat;
+    button('deliver').hidden=!boat?.learned || boat.timber>=TIMBER_COST;
+    button('deliver').disabled=locked || !person?.wood;
     button('extract').hidden = !zone;
     button('extract').textContent = 'Gather ' + (zone ? ecosystems[zone].material.toLowerCase() : 'material');
     button('extract').disabled = locked || !person || !world?.deposit?.[person.tile];

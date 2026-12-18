@@ -1,3 +1,4 @@
+import { boatJobs, deliverTimber } from './boatbuilding.ts';
 import { captureGrid, setTile, beginEdit, stocks, startStream, drain } from './changes.ts';
 import { ZONE, dormant, ecosystems, recovery } from './ecosystems.ts';
 import { collectMaterial, hasProject, projectJobs } from './projects.ts';
@@ -63,7 +64,7 @@ export function summarize(state: State): Summary {
     births: agents.reduce((n, a) => n + Number(Boolean(a.parents)), 0),
     generation: agents.reduce((max, a) => Math.max(max, a.generation), 1), shelters: state.shelters.filter(s => s.completed !== null).length,
     businesses: businesses.filter(shop => shop.closed === null).length, businessesFounded: businesses.length,
-    technologies: state.tech.length, governments: state.governments.length, religions: state.religions.length,
+    technologies: state.tech.length+Number(!!state.villages?.some(v=>v.boat?.learned)), governments: state.governments.length, religions: state.religions.length,
     season: seasonAt(tick), game: stocks(grid)?.game ?? totalStock(grid.game),
     nextSign: (lastSign(state) ?? -DIVINE_COOLDOWN) + DIVINE_COOLDOWN,
     ...tallies, populationLimit: state.config.populationLimit, atCapacity: agents.length - deaths >= state.config.populationLimit, onLand, carried, stored };
@@ -473,6 +474,7 @@ export class Simulation {
     const plots = new Set(state.villages?.flatMap(v=>v.farms.map(f=>f.tile)));
     const villageJobs = villageWork(state, this.#sites, tick);
     projectJobs(state, viability, tick, villageJobs);
+    boatJobs(state,viability,tick,villageJobs,emit);
     const market = marketIndex(state.businesses), owners = ownerIndex(state.businesses);
     for (const agent of viability) {
       if (state.god?.controlled === agent.id) {
@@ -578,7 +580,7 @@ export class Simulation {
           if (grid.wood[agent.tile] < woodCapacity(grid.terrain[agent.tile])) this.#wood.add(agent.tile);
         }
       } else if (choice.kind === 'build') {
-        applied = this.#contribute(agent, choice.tile, tick, emit);
+        applied = choice.reason==='boatbuilding' ? deliverTimber(state,agent,tick,emit) : this.#contribute(agent, choice.tile, tick, emit);
       } else if (choice.kind === 'rest') {
         const sheltered = this.#sites.get(agent.tile)?.completed != null;
         const fire = sheltered && state.tech.includes('fire') ? 18 : 0;
@@ -635,6 +637,8 @@ export class Simulation {
   /** Re-executes a deterministic world from its configuration and re-applies logged divine acts. */
   static replayFor(target: State, until: number): Simulation {
     const sim = new Simulation(generate(resolveConfig(target.config), !!target.grid.biome));
+    if(target.boatbuildingAfter!==undefined) sim.#state.boatbuildingAfter=target.boatbuildingAfter;
+    else delete sim.#state.boatbuildingAfter;
     sim.#replayUntil(target, until);
     return sim;
   }

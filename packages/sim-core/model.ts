@@ -4,7 +4,8 @@ import type { Social } from './personality.ts';
 import { mix32 } from './random.ts';
 
 export const MASSIVE=2048;
-export const PLANET_VERSIONS = Object.freeze({ schema: 16, rules: 16, generator: 11, random: 1 });
+export const PLANET_VERSIONS = Object.freeze({ schema: 17, rules: 17, generator: 11, random: 1 });
+export const MASSIVE_V16 = Object.freeze({ schema: 16, rules: 16, generator: 11, random: 1 });
 export const MASSIVE_V15 = Object.freeze({ schema: 15, rules: 15, generator: 10, random: 1 });
 export const VERSIONS = Object.freeze({ schema: 14, rules: 14, generator: 9, random: 1 });
 export const HOURS_PER_DAY = 24;
@@ -88,7 +89,7 @@ export const CAUSES = ['hunger', 'thirst', 'multiple', 'old-age', 'violence', 'i
 export type Cause = (typeof CAUSES)[number];
 export type Action = 'extract' | 'consume' | 'gather' | 'move' | 'rest' | 'wait' | 'share' | 'collect-wood' | 'build'
   | 'attack' | 'trade' | 'steal' | 'stock' | 'withdraw';
-export type Reason = 'reserves' | 'exploration' | 'known-resource' | 'need' | 'fatigue' | 'idle' | 'help' | 'shelter' | 'family' | 'village'
+export type Reason = 'boatbuilding' | 'reserves' | 'exploration' | 'known-resource' | 'need' | 'fatigue' | 'idle' | 'help' | 'shelter' | 'family' | 'village'
   | 'illness' | 'desperation' | 'revenge' | 'business' | 'sign';
 export type Outcome = 'applied' | 'unavailable';
 
@@ -136,6 +137,7 @@ export interface Grid {
   soil: Uint8Array; paths: Uint8Array; claims: Uint8Array; game: Uint8Array;
 }
 export type EventFact =
+  | { kind:'boatbuilding' | 'timber-ready'; agent:number; tile:number; name:string }
   | { kind: 'project'; tile: number; agent: number; name: string; zone: number }
   | { kind: 'resource-discovered' | 'resource-depleted'; agent: number; tile: number; resource: Resource }
   | { kind: 'death'; agent: number; tile: number; cause: Cause }
@@ -167,6 +169,7 @@ export interface Summary {
   fights: number; thefts: number; trades: number; populationLimit: number; atCapacity: boolean; onLand: Totals; carried: Totals; stored: Totals;
 }
 export interface State {
+  boatbuildingAfter?:number;
   config: WorldConfig; tick: number; nextEvent: number; founderRandomState: number; grid: Grid; agents: Agent[];
   ledger: Ledger; shelters: Shelter[]; businesses: Business[]; tech: Tech[]; religions: Religion[]; governments: Government[]; tallies: Tallies;
   villages?: Village[]; god?: GodState; divine: DivineAct[]; signs: Sign[]; chronicle: WorldEvent[];

@@ -10,7 +10,7 @@ import { personality } from './personality.ts';
 import { mix32 } from './random.ts';
 
 export const BRUSHES = ['plains', 'forest', 'highland', 'coast', 'ocean', 'spring', 'orchard', 'herd'] as const;
-export const ORDERS = ['north', 'south', 'east', 'west', 'eat', 'drink', 'forage', 'fetch', 'chop', 'extract', 'build', 'rest', 'wait'] as const;
+export const ORDERS = ['north', 'south', 'east', 'west', 'eat', 'drink', 'forage', 'fetch', 'chop', 'deliver', 'extract', 'build', 'rest', 'wait'] as const;
 export const TRAITS = ['curiosity', 'genius', 'thrift', 'temper', 'openness', 'ambition', 'loyalty', 'generosity', 'forgiveness'] as const;
 const PERSONAL = ['possess', 'release', 'heal', 'supply', 'immortal', 'revive'] as const;
 const GLOBAL = ['heal', 'supply', 'knowledge', 'protection', 'needs'] as const;
@@ -146,6 +146,7 @@ export function directIntent(a: Agent, size: number, action: Order = 'wait'): In
       break;
     case 'eat': case 'drink': choice.kind = 'consume'; choice.resource = action === 'eat' ? 'food' : 'water'; break;
     case 'forage': case 'fetch': choice.kind = 'gather'; choice.resource = action === 'forage' ? 'food' : 'water'; break;
+    case 'deliver': choice.kind='build'; choice.reason='boatbuilding'; break;
     case 'chop': choice.kind = 'collect-wood'; break;
     default: choice.kind = action;
   }

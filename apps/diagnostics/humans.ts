@@ -25,6 +25,7 @@ export function activity(a: PersonView, controlled = false): string {
   const d = a.decision;
   if (!d || d.kind === 'wait') return controlled ? 'Awaiting orders' : a.sick ? 'Feeling ill' : 'Idle';
   if (d.outcome === 'unavailable') return 'Waiting';
+  if(d.reason==='boatbuilding') return d.kind==='build'?'Delivered timber':a.wood?'Carrying boat timber':'Seeking timber';
   if (d.kind === 'consume') return d.resource === 'water' ? 'Drinking' : 'Eating';
   if (d.kind === 'gather') return d.resource === 'water' ? 'Fetching water' : 'Foraging';
   return { extract:'Gathering materials', 'collect-wood':'Gathering wood', build:'Building', rest:'Resting', move:'Walking', attack:'Fighting',

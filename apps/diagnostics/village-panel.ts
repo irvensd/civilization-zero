@@ -1,3 +1,4 @@
+import { neighborhood, STUDY_DAYS, TIMBER_COST } from '../../packages/sim-core/boatbuilding.ts';
 import { PROJECT_COST, ecosystems } from '../../packages/sim-core/ecosystems.ts';
 import { CROP_STAGES, stage } from '../../packages/sim-core/villages.ts';
 import { tileDistance } from '../../packages/sim-core/spatial.ts';
@@ -7,6 +8,7 @@ import { villageAt } from './settlements.ts';
 const nearby=(world:Snapshot,tile:number)=>world.people.filter(p=>!p.death && tileDistance(tile,p.tile,world.size)<=7).length;
 
 export function villagePanel(visit:(tile:number)=>void) {
+  let terrain:Uint8Array|undefined;
   const el=(id:string)=>document.getElementById(id)!;
   const list=el('village-list') as HTMLSelectElement;
   list.onchange=()=>visit(Number(list.value));
@@ -26,15 +28,19 @@ export function villagePanel(visit:(tile:number)=>void) {
     }
   }
   return {update(world:Snapshot,place:number|null) {
+    if(world.terrain) terrain=world.terrain;
+    const known=world.villages.filter(v=>v.boat?.learned).length;
+    el('sea-status').textContent=known ? known+(known===1?' settlement knows':' settlements know')+' boatbuilding. Check Villages for timber supplies. Boats are still needed to cross.' :
+      world.biome?'Coastal hamlets can study boatbuilding. Crossing the ocean requires boats.':'People stay on connected land. Crossing the ocean requires boats.';
     const all=[...world.villages].sort((a,b)=>b.houses.length-a.houses.length);
     const v=(place!==null && villageAt(world,place)) || all.find(x=>String(x.center)===list.value) || all[0];
     el('settlement-count').textContent='Settlements · '+all.length;
     el('early-village').hidden=!!v;
     el('village-detail').hidden=!v;
     if(v) {
-      const key=all.map(a=>[a.center,a.name,a.houses.length].join('/')).join('|');
+      const key=all.map(a=>[a.center,a.name,a.houses.length,!!a.boat?.learned].join('/')).join('|');
       if(key!==list.dataset.key) {
-        list.replaceChildren(...all.map(a=>new Option(a.name+'  ·  '+stage(a.houses.length),String(a.center))));
+        list.replaceChildren(...all.map(a=>new Option(a.name+'  ·  '+stage(a.houses.length)+(a.boat?.learned?' · Boatbuilding':''),String(a.center))));
         list.dataset.key=key;
       }
       list.value=String(v.center);
@@ -45,6 +51,22 @@ export function villagePanel(visit:(tile:number)=>void) {
       el('v-locals').textContent=String(nearby(world,v.center));
       el('v-food').textContent=String(v.harvested);
       const eco=ecosystems[world.biome?.[v.center]??0];
+      el('boat-project').hidden=!eco;
+      if(eco && terrain) {
+        const coastal=neighborhood(terrain,world.size,v.center).shore!==undefined;
+        const boat=v.boat, learned=boat?.learned, ready=boat?.timber===TIMBER_COST;
+        const progress=el('boat-progress') as HTMLProgressElement;
+        progress.max=learned?TIMBER_COST:STUDY_DAYS;
+        progress.value=learned?boat.timber:boat?.studies??0;
+        el('boat-stage').textContent=!coastal?'Inland':ready?'Timber ready':learned?'Discovered':n<2?'Needs a hamlet':'Studying';
+        el('boat-inventor').textContent=learned?world.people[boat.inventor!-1].name+' · Day '+(1+Math.floor(learned/24)):'';
+        el('boat-task').textContent=learned?'Timber stored':'Study days';
+        el('boat-amount').textContent=progress.value+' / '+progress.max;
+        el('boat-hint').textContent=!coastal?'Needs a shore within six land steps of the founding house.':
+          ready?'Supplies are ready for the first boat. Sea travel is still locked.':
+          learned?'Adults gather wood by day. To help, carry a log to the founding house and choose Deliver timber.':
+          n<2?'Build a second home to begin studying the coast.':'Each noon a healthy, rested adult nearby can advance the design.';
+      }
       el('local-project').hidden=!eco;
       if (eco) {
         const done=v.materials===PROJECT_COST;

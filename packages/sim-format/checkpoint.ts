@@ -1,5 +1,6 @@
+import { STUDY_DAYS, TIMBER_COST } from '../sim-core/boatbuilding.ts';
 import { PROJECT_COST, zones } from '../sim-core/ecosystems.ts';
-import { MASSIVE, MASSIVE_V15, PLANET_VERSIONS } from '../sim-core/model.ts';
+import { MASSIVE, MASSIVE_V15, MASSIVE_V16, PLANET_VERSIONS } from '../sim-core/model.ts';
 import { upgradeNames } from '../sim-core/names.ts';
 import { readCommand } from '../sim-core/authority.ts';
 import { BOND_LIMIT, MEMORY_SLOTS, MOMENTS, personality } from '../sim-core/personality.ts';
@@ -14,11 +15,11 @@ const MAGIC = 'civilization-zero';
 const gridKeys = ['terrain', 'elevation', 'foodCap', 'waterCap', 'food', 'water', 'wood', 'soil', 'paths', 'claims', 'game'] as const;
 const regionalKeys = [...gridKeys, 'biome', 'deposit'] as const;
 const layers = (grid: Grid) => grid.biome ? regionalKeys : gridKeys;
-export const versionsFor = (state: State) => state.config.size !== MASSIVE ? VERSIONS : state.grid.biome ? PLANET_VERSIONS : MASSIVE_V15;
+export const versionsFor = (state: State) => state.config.size !== MASSIVE ? VERSIONS : state.boatbuildingAfter!==undefined ? PLANET_VERSIONS : state.grid.biome ? MASSIVE_V16 : MASSIVE_V15;
 const actions = ['extract', 'consume', 'gather', 'move', 'rest', 'wait', 'share', 'collect-wood', 'build', 'attack', 'trade', 'steal', 'stock', 'withdraw'] as const;
-const reasons = ['reserves', 'exploration', 'known-resource', 'need', 'fatigue', 'idle', 'help', 'shelter', 'family', 'illness', 'desperation', 'revenge', 'business', 'village', 'sign'] as const;
+const reasons = ['boatbuilding','reserves', 'exploration', 'known-resource', 'need', 'fatigue', 'idle', 'help', 'shelter', 'family', 'illness', 'desperation', 'revenge', 'business', 'village', 'sign'] as const;
 const outcomes = ['applied', 'unavailable'] as const;
-const eventKinds = ['project','resource-discovered', 'resource-depleted', 'death', 'shared', 'shelter-built', 'family-formed', 'birth',
+const eventKinds = ['boatbuilding','timber-ready','project','resource-discovered', 'resource-depleted', 'death', 'shared', 'shelter-built', 'family-formed', 'birth',
   'fight', 'theft', 'fell-ill', 'business-opened', 'business-closed', 'business-inherited', 'trade', 'tech-discovered',
   'religion-founded', 'converted', 'sign', 'miracle', 'village-growth', 'harvest', 'government-formed'] as const;
 const targeting = new Set(['share', 'attack', 'trade', 'steal', 'stock', 'withdraw']);
@@ -55,7 +56,7 @@ function encodeGrid(grid: Grid): Record<(typeof gridKeys)[number], string> {
 
 function canonicalPayload(state: State, encoded=encodeGrid(state.grid)) {
   const { config, tick, nextEvent, founderRandomState, grid, agents, ledger, shelters, businesses, tech, religions, governments, tallies, divine, signs, chronicle } = state;
-  return { config, tick, nextEvent, founderRandomState, grid: encoded,
+  return { ...(state.boatbuildingAfter!==undefined?{boatbuildingAfter:state.boatbuildingAfter}:{}),config, tick, nextEvent, founderRandomState, grid: encoded,
     agents: agents.filter(a => !a.death), archive: agents.filter(a => a.death), ledger, shelters, businesses, tech, religions, governments, tallies, divine, signs, chronicle, ...(state.villages ? { villages: state.villages } : {}), ...(state.god ? { god: state.god } : {}) };
 }
 
@@ -275,9 +276,10 @@ export async function decodeSave(text: string): Promise<State> {
   const prior = legacy || (versions.schema === 11 && versions.rules === 11);
   const upgrade = prior || (versions.schema === 12 && versions.rules === 12);
   const preVillage = upgrade || (versions.schema === 13 && versions.rules === 13);
-  const regional = versions.schema === PLANET_VERSIONS.schema;
+  const maritime=versions.schema===PLANET_VERSIONS.schema;
+  const regional=maritime || versions.schema===MASSIVE_V16.schema;
   const planet = regional || versions.schema === MASSIVE_V15.schema;
-  const expected = regional ? PLANET_VERSIONS : planet ? MASSIVE_V15 : preVillage ? { ...VERSIONS, schema: versions.schema, rules: versions.rules } : VERSIONS;
+  const expected = maritime ? PLANET_VERSIONS : regional ? MASSIVE_V16 : planet ? MASSIVE_V15 : preVillage ? { ...VERSIONS, schema: versions.schema, rules: versions.rules } : VERSIONS;
   for (const [key, v] of Object.entries(expected)) {
     if (versions[key] !== v) throw new Error(`Incompatible checkpoint ${key} version`);
   }
@@ -453,6 +455,10 @@ export async function decodeSave(text: string): Promise<State> {
     const tile = event.tile === undefined ? undefined : integer(event.tile, 0, grid.terrain.length - 1, 'event tile');
     if (seq <= previous) throw new Error('Invalid chronicle order');
     previous = seq;
+    if(event.kind==='boatbuilding' || event.kind==='timber-ready') {
+      if(!maritime || !agent || tile===undefined) throw new Error('Invalid boatbuilding event');
+      string(event.name,80,'settlement name');
+    }
     if (event.kind==='project') {
       if (!regional || !agent || tile === undefined) throw new Error('Invalid village project');
       integer(event.zone,1,zones.length,'project climate');
@@ -463,8 +469,8 @@ export async function decodeSave(text: string): Promise<State> {
   });
   const woodStock = grid.wood.reduce((sum, units) => sum + units, 0) + agents.reduce((sum, a) => sum + a.wood, 0)
     + shelters.reduce((sum, s) => sum + s.wood, 0) + ledger.woodLost;
-  if (woodStock !== grid.terrain.reduce((sum, terrain) => sum + woodCapacity(terrain), 0) + ledger.woodRegrown) throw new Error('Imbalanced wood ledger');
   const state: State = { config, tick, nextEvent, founderRandomState, grid, agents, ledger, shelters, businesses, tech, religions, governments, tallies, divine, signs, chronicle };
+  if(maritime) state.boatbuildingAfter=integer(obj.boatbuildingAfter,0,tick,'boatbuilding start');
   if (!preVillage && obj.villages !== undefined) {
     const used = new Set<number>(), names = new Set<string>();
     const land = (value:unknown) => {
@@ -500,10 +506,23 @@ export async function decodeSave(text: string): Promise<State> {
       const lastHarvest = v.lastHarvest === null ? null : integer(v.lastHarvest,founded,tick,'harvest date');
       if (Boolean(harvested)!==(lastHarvest!==null)) throw new Error('Invalid harvest total');
       const materials = regional && v.materials !== undefined ? integer(v.materials,1,PROJECT_COST,'project progress') : undefined;
-      return { center, name, founded, houses, farms, roads, harvested, lastHarvest, ...(materials ? { materials } : {}) };
+      let boat;
+      if(v.boat!==undefined) {
+        if(!maritime || houses.length<2) throw new Error('Invalid boatbuilding village');
+        const b=object(v.boat,'boatbuilding');
+        const studies=integer(b.studies,1,STUDY_DAYS,'boatbuilding studies');
+        const learned=b.learned===null?null:integer(b.learned,Math.max(founded,state.boatbuildingAfter!+1),tick,'discovery date');
+        const inventor=b.inventor===null?null:integer(b.inventor,1,agents.length,'inventor');
+        const timber=integer(b.timber,0,TIMBER_COST,'boat timber');
+        if((studies===STUDY_DAYS)!==(learned!==null) || !!inventor!==!!learned || (timber && !learned)) throw new Error('Invalid boatbuilding progress');
+        boat={studies,learned,inventor,timber};
+      }
+      return { center, name, founded, houses, farms, roads, harvested, lastHarvest, ...(materials ? { materials } : {}),...(boat?{boat}:{}) };
     });
     if (state.villages.reduce((n,v)=>n+v.harvested,0)>ledger.regrown.food) throw new Error('Invalid total crop yield');
   }
+  const timber=state.villages?.reduce((sum,v)=>sum+(v.boat?.timber??0),0)??0;
+  if (woodStock+timber !== grid.terrain.reduce((sum, terrain) => sum + woodCapacity(terrain), 0) + ledger.woodRegrown) throw new Error('Imbalanced wood ledger');
   if (!prior && obj.god !== undefined) {
     const g = object(obj.god, 'God mode');
     const alive = (raw: unknown) => {
@@ -527,6 +546,7 @@ export async function decodeSave(text: string): Promise<State> {
     const old = { ...payload, config: oldConfig, agents: payload.agents.map(previous), archive: payload.archive.map(previous) };
     if (await digestOf([expected, old]) !== envelope.digest) throw new Error('Checkpoint digest mismatch');
   } else if (await digestOf([expected, canonicalPayload(state)]) !== envelope.digest) throw new Error('Checkpoint digest mismatch');
+  if(regional && !maritime) state.boatbuildingAfter=tick;
   if (upgrade) upgradeNames(state);
   if (preVillage && tick>24) config.villagesAfter=tick;
   return state;

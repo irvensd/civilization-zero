@@ -88,6 +88,7 @@ self.onmessage = async (message: MessageEvent<Request>) => {
       if (action.type === 'order') {
         const a = sim.inspect(action.id)!;
         if (a.death) feedback = a.name + ' died. Choose Revive to bring them back.';
+        else if(action.action==='deliver') feedback=a.decision?.outcome==='applied'?'Timber delivered to the founding house.':'Bring wood to a coastal founding house that has learned boatbuilding.';
         else if (action.action === 'extract' && a.decision?.outcome === 'applied') feedback='Local material gathered for the settlement';
         else if (a.decision?.outcome === 'unavailable') {
           feedback = action.action === 'extract' ? 'An adult needs a deposit within six land steps of an unfinished village project.'

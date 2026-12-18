@@ -1,3 +1,4 @@
+import type { Boatbuilding } from './boatbuilding.ts';
 import { setTile } from './changes.ts';
 import { PROJECT_COST, ZONE, dormant } from './ecosystems.ts';
 import { hasProject } from './projects.ts';
@@ -8,6 +9,7 @@ import { neighbors, tileDistance } from './spatial.ts';
 export interface Farm { tile: number; planted: number; growth: number; harvests: number }
 export interface Village {
   materials?: number;
+  boat?:Boatbuilding;
   center: number; name: string; founded: number; houses: number[]; farms: Farm[];
   roads: [number,number][]; harvested: number; lastHarvest: number | null;
 }

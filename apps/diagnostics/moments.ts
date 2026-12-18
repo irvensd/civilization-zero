@@ -25,6 +25,7 @@ export class Moments {
       const base={tile:event.tile,start:time};
       if(event.kind==='sign') this.#items.push({...base,color:colors[event.power],label:'',cast:true});
       if(event.kind==='shelter-built') this.#items.push({...base,color:'#ffd587',label:'Home built',cast:false});
+      if(event.kind==='boatbuilding' || event.kind==='timber-ready') this.#items.push({...base,color:'#8bf2ed',label:event.kind==='boatbuilding'?'Boatbuilding discovered':'Timber ready',cast:false});
       if(event.kind==='harvest') this.#items.push({...base,color:'#d6ff8d',label:'+'+event.food+' food',cast:false});
     }
     this.#items=this.#items.slice(-12);

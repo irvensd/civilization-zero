@@ -266,6 +266,8 @@ function why(person: PersonView): string {
     if (d.kind === 'steal') return 'Went to steal from a stall, but someone was guarding it.';
     return 'Tried to act, but could not finish that action this hour.';
   }
+  if(d.reason==='boatbuilding') return d.kind==='build' ? 'Delivered timber to the founding house.' :
+    d.kind==='collect-wood' ? 'Cutting timber for a boat.' : person.wood ? 'Bringing timber to the founding house.' : 'Looking for boat timber.';
   switch (d.kind) {
     case 'move': return d.reason==='village' && world?.deposit?.[d.tile] ? 'Heading to a local resource for a village project.' : d.reason === 'village' ? 'Heading back to their village.' : d.reason === 'known-resource' ? `Heading toward a known source of ${resource} to replenish their supplies.` :
       d.reason === 'family' ? 'Heading back to the shelter they call home.' : d.reason === 'shelter' ? 'Looking for wood to help build a shelter.' :
@@ -354,6 +356,8 @@ function headline(event: WorldEvent) {
     case 'birth': return `${named(event.agent)} was born to ${event.parents.map(named).join(' and ')} (generation ${event.generation}).`;
     case 'family-formed': return `${named(event.agent)} and ${named(event.partner)} formed a household.`;
     case 'village-growth': return event.name + ' is now a ' + stage(event.houses).toLowerCase() + ' with ' + event.houses + (event.houses===1?' home.':' homes.');
+    case 'boatbuilding': return named(event.agent)+' discovered boatbuilding in '+event.name+'.';
+    case 'timber-ready': return event.name+' has enough timber for its first boat.';
     case 'project': return event.name + ' completed ' + ecosystems[event.zone].project.toLowerCase() + '.';
     case 'harvest': return event.name + ' harvested ' + event.food + ' food.';
     case 'shelter-built': return `${event.builders.length} people finished building a shelter together.`;
