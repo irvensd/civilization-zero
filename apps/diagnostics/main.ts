@@ -266,6 +266,7 @@ function why(person: PersonView): string {
     if (d.kind === 'steal') return 'Went to steal from a stall, but someone was guarding it.';
     return 'Tried to act, but could not finish that action this hour.';
   }
+  if(d.reason==='shipyard') return d.kind==='build' ? 'Working at the shipyard.' : 'Walking to the shipyard.';
   if(d.reason==='boatbuilding') return d.kind==='build' ? 'Delivered timber to the founding house.' :
     d.kind==='collect-wood' ? 'Cutting timber for a boat.' : person.wood ? 'Bringing timber to the founding house.' : 'Looking for boat timber.';
   switch (d.kind) {
@@ -356,6 +357,9 @@ function headline(event: WorldEvent) {
     case 'birth': return `${named(event.agent)} was born to ${event.parents.map(named).join(' and ')} (generation ${event.generation}).`;
     case 'family-formed': return `${named(event.agent)} and ${named(event.partner)} formed a household.`;
     case 'village-growth': return event.name + ' is now a ' + stage(event.houses).toLowerCase() + ' with ' + event.houses + (event.houses===1?' home.':' homes.');
+    case 'yard-started': return named(event.agent)+' started a shipyard at '+event.name+'.';
+    case 'dock-built': return event.name+' finished its dock. Work can begin on '+event.vessel+'.';
+    case 'boat-launched': return named(event.agent)+' launched '+event.vessel+'.';
     case 'boatbuilding': return named(event.agent)+' discovered boatbuilding in '+event.name+'.';
     case 'timber-ready': return event.name+' has enough timber for its first boat.';
     case 'project': return event.name + ' completed ' + ecosystems[event.zone].project.toLowerCase() + '.';
@@ -397,6 +401,9 @@ function renderNews(force = false) {
     button.type = 'button'; date.textContent = `Day ${Math.floor(event.tick / HOURS_PER_DAY) + 1} · Show on map`;
     button.append(date, headline(event)); row.append(button); events.append(row);
     button.addEventListener('click', () => {
+      if(event.kind==='yard-started' || event.kind==='dock-built' || event.kind==='boat-launched') {
+        visit(event.tile);page('villages',!phone.matches);return;
+      }
       atlas.reset();following = null; picker.value = ''; place = event.tile;
       redraw(); renderPerson();
       setZoom('close'); hideMobile();
@@ -825,6 +832,12 @@ atlas.canvas.addEventListener('click', event => {
     if(atlas.scenic) { setZoom('street');return; }
     if (!tools.activatePerson()) { setZoom('street'); page('characters'); }
     else if (!phone.matches && !document.body.classList.contains('collapsed')) page('characters');
+    return;
+  }
+  const target = atlas.findTile(event,true);
+  if(target!==null && world.villages.some(v=>v.boat?.yard?.berth===target)) {
+    visit(target);
+    if(!atlas.scenic) page('villages',true);
     return;
   }
   const tile = atlas.findTile(event);

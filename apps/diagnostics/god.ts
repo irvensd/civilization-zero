@@ -1,4 +1,4 @@
-import { TIMBER_COST } from '../../packages/sim-core/boatbuilding.ts';
+import { shiftReady, TIMBER_COST } from '../../packages/sim-core/boatbuilding.ts';
 import { ecosystems } from '../../packages/sim-core/ecosystems.ts';
 import { MASSIVE } from '../../packages/sim-core/model.ts';
 import { brushArea, TRAITS } from '../../packages/sim-core/authority.ts';
@@ -131,7 +131,16 @@ export function godTools(host: Host) {
     get('orders').hidden = !possessing;
     const zone = person && world?.biome?.[person.tile];
     const boat=world?.villages.find(v=>v.center===person?.tile)?.boat;
-    button('deliver').hidden=!boat?.learned || boat.timber>=TIMBER_COST;
+    button('deliver').hidden=!boat?.learned || !!boat.yard || boat.timber>=TIMBER_COST;
+    const yard=world?.villages.find(v=>v.boat?.yard?.shore===person?.tile)?.boat?.yard;
+    button('shipyard').hidden=!yard || !!yard.vessel;
+    button('shipyard').disabled=locked || !yard || !world || !shiftReady(yard,world.summary.tick+1);
+    if(yard && !yard.vessel && world) {
+      let next=world.summary.tick+1;
+      while(!shiftReady(yard,next)) next++;
+      button('shipyard').textContent=next>world.summary.tick+1?'Next shift '+String(next%24).padStart(2,'0')+':00':
+        yard.used===TIMBER_COST?'Launch boat':'Work at shipyard';
+    }
     button('deliver').disabled=locked || !person?.wood;
     button('extract').hidden = !zone;
     button('extract').textContent = 'Gather ' + (zone ? ecosystems[zone].material.toLowerCase() : 'material');

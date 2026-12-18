@@ -1,4 +1,4 @@
-import { neighborhood, STUDY_DAYS, TIMBER_COST } from '../../packages/sim-core/boatbuilding.ts';
+import { DOCK_COST, neighborhood, STUDY_DAYS, TIMBER_COST, vesselName, YARD_STAGES } from '../../packages/sim-core/boatbuilding.ts';
 import { PROJECT_COST, ecosystems } from '../../packages/sim-core/ecosystems.ts';
 import { CROP_STAGES, stage } from '../../packages/sim-core/villages.ts';
 import { tileDistance } from '../../packages/sim-core/spatial.ts';
@@ -30,7 +30,9 @@ export function villagePanel(visit:(tile:number)=>void) {
   return {update(world:Snapshot,place:number|null) {
     if(world.terrain) terrain=world.terrain;
     const known=world.villages.filter(v=>v.boat?.learned).length;
-    el('sea-status').textContent=known ? known+(known===1?' settlement knows':' settlements know')+' boatbuilding. Check Villages for timber supplies. Boats are still needed to cross.' :
+    const moored=world.villages.filter(v=>v.boat?.yard?.vessel).length;
+    el('sea-status').textContent=known ? known+(known===1?' settlement knows':' settlements know')+
+      ' boatbuilding. '+moored+(moored===1?' boat':' boats')+' moored. Visit a shipyard in Villages.' :
       world.biome?'Coastal hamlets can study boatbuilding. Crossing the ocean requires boats.':'People stay on connected land. Crossing the ocean requires boats.';
     const all=[...world.villages].sort((a,b)=>b.houses.length-a.houses.length);
     const v=(place!==null && villageAt(world,place)) || all.find(x=>String(x.center)===list.value) || all[0];
@@ -38,9 +40,9 @@ export function villagePanel(visit:(tile:number)=>void) {
     el('early-village').hidden=!!v;
     el('village-detail').hidden=!v;
     if(v) {
-      const key=all.map(a=>[a.center,a.name,a.houses.length,!!a.boat?.learned].join('/')).join('|');
+      const key=all.map(a=>[a.center,a.name,a.houses.length,!!a.boat?.learned,!!a.boat?.yard,!!a.boat?.yard?.vessel].join('/')).join('|');
       if(key!==list.dataset.key) {
-        list.replaceChildren(...all.map(a=>new Option(a.name+'  ·  '+stage(a.houses.length)+(a.boat?.learned?' · Boatbuilding':''),String(a.center))));
+        list.replaceChildren(...all.map(a=>new Option(a.name+'  ·  '+stage(a.houses.length)+(a.boat?.yard?.vessel?' · Moored':a.boat?.yard?' · Shipyard':a.boat?.learned?' · Boatbuilding':''),String(a.center))));
         list.dataset.key=key;
       }
       list.value=String(v.center);
@@ -53,19 +55,40 @@ export function villagePanel(visit:(tile:number)=>void) {
       const eco=ecosystems[world.biome?.[v.center]??0];
       el('boat-project').hidden=!eco;
       if(eco && terrain) {
-        const coastal=neighborhood(terrain,world.size,v.center).shore!==undefined;
+        const {shore,back}=neighborhood(terrain,world.size,v.center);
+        const coastal=shore!==undefined;
         const boat=v.boat, learned=boat?.learned, ready=boat?.timber===TIMBER_COST;
         const progress=el('boat-progress') as HTMLProgressElement;
-        progress.max=learned?TIMBER_COST:STUDY_DAYS;
-        progress.value=learned?boat.timber:boat?.studies??0;
-        el('boat-stage').textContent=!coastal?'Inland':ready?'Timber ready':learned?'Discovered':n<2?'Needs a hamlet':'Studying';
-        el('boat-inventor').textContent=learned?world.people[boat.inventor!-1].name+' · Day '+(1+Math.floor(learned/24)):'';
-        el('boat-task').textContent=learned?'Timber stored':'Study days';
-        el('boat-amount').textContent=progress.value+' / '+progress.max;
-        el('boat-hint').textContent=!coastal?'Needs a shore within six land steps of the founding house.':
-          ready?'Supplies are ready for the first boat. Sea travel is still locked.':
-          learned?'Adults gather wood by day. To help, carry a log to the founding house and choose Deliver timber.':
-          n<2?'Build a second home to begin studying the coast.':'Each noon a healthy, rested adult nearby can advance the design.';
+        const yard=boat?.yard, ship=yard?.vessel;
+        el('yard-detail').hidden=!yard;
+        el('boat-inventor').textContent=learned?'Inventor · '+world.people[boat.inventor!-1].name+' · Day '+(1+Math.floor(learned/24)):'';
+        if(yard) {
+          const cut=!back.has(yard.shore);
+          const night=world.summary.tick%24<6 || world.summary.tick%24>=18;
+          const dock=yard.used<DOCK_COST;
+          el('boat-stage').textContent=ship?'Moored':cut?'Isolated':dock?'Building dock':yard.used===TIMBER_COST?'Ready':'Building boat';
+          progress.max=TIMBER_COST;
+          progress.value=yard.used;
+          el('boat-task').textContent='Timber used';
+          el('boat-amount').textContent=yard.used+' / '+TIMBER_COST;
+          el('boat-hint').textContent=ship?'Launched on day '+(1+Math.floor(ship.launched/24))+' by '+world.people[ship.builder-1].name+'.':
+            cut?'Restore a land route within six steps of the founding house.':
+            YARD_STAGES[yard.used]+(night?' · Work resumes at dawn.':' · An adult can work on shore every three hours.');
+          el('ship-name').textContent=ship?.name??vesselName(v.center,v.name);
+          el('ship-record').textContent=ship?v.name+' · '+ship.capacity+' seats · Sea travel locked':
+            'Dock '+Math.min(yard.used,DOCK_COST)+'/'+DOCK_COST+' · Boat '+Math.max(0,yard.used-DOCK_COST)+'/'+(TIMBER_COST-DOCK_COST)+' · '+boat.timber+' logs left';
+          el('visit-yard').onclick=()=>visit(yard.berth);
+        } else {
+          progress.max=learned?TIMBER_COST:STUDY_DAYS;
+          progress.value=learned?boat.timber:boat?.studies??0;
+          el('boat-stage').textContent=!coastal?'Inland':ready?'Timber ready':learned?'Discovered':n<2?'Needs a hamlet':'Studying';
+          el('boat-task').textContent=learned?'Timber stored':'Study days';
+          el('boat-amount').textContent=progress.value+' / '+progress.max;
+          el('boat-hint').textContent=!coastal?'Needs a shore within six land steps of the founding house.':
+            ready?'Waiting for daylight and an open spot along the shore.':
+            learned?'Adults gather wood by day. To help, carry a log to the founding house and choose Deliver timber.':
+            n<2?'Build a second home to begin studying the coast.':'Each noon a healthy, rested adult nearby can advance the design.';
+        }
       }
       el('local-project').hidden=!eco;
       if (eco) {

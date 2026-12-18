@@ -1,4 +1,4 @@
-import { boatJobs, deliverTimber } from './boatbuilding.ts';
+import { boatJobs, deliverTimber, workAtYard } from './boatbuilding.ts';
 import { captureGrid, setTile, beginEdit, stocks, startStream, drain } from './changes.ts';
 import { ZONE, dormant, ecosystems, recovery } from './ecosystems.ts';
 import { collectMaterial, hasProject, projectJobs } from './projects.ts';
@@ -203,7 +203,7 @@ export class Simulation {
       if (state.god?.controlled !== cmd.id) throw new Error('Possess this person first.');
       const a = state.agents[cmd.id - 1];
       const choice = directIntent(a, state.config.size, cmd.action);
-      if (!state.grid.terrain[choice.tile]) throw new Error(state.config.size===MASSIVE?'Open water. Boatbuilding is needed to cross.':'Open water. Teleport to land across the sea.');
+      if (!state.grid.terrain[choice.tile]) throw new Error(state.config.size===MASSIVE?'Open water. Sea travel is still locked.':'Open water. Teleport to land across the sea.');
       state.divine.push({ tick: state.tick, tile: a.tile, power: 'god', command: cmd });
       try { return this.#applyTick(cmd.action); }
       catch (error) { this.#failed = true; throw error; }
@@ -474,7 +474,8 @@ export class Simulation {
     const plots = new Set(state.villages?.flatMap(v=>v.farms.map(f=>f.tile)));
     const villageJobs = villageWork(state, this.#sites, tick);
     projectJobs(state, viability, tick, villageJobs);
-    boatJobs(state,viability,tick,villageJobs,emit);
+    boatJobs(state,viability,tick,villageJobs,emit,
+      order==='shipyard' && state.god?.controlled ? agents[state.god.controlled-1].tile : undefined);
     const market = marketIndex(state.businesses), owners = ownerIndex(state.businesses);
     for (const agent of viability) {
       if (state.god?.controlled === agent.id) {
@@ -580,7 +581,8 @@ export class Simulation {
           if (grid.wood[agent.tile] < woodCapacity(grid.terrain[agent.tile])) this.#wood.add(agent.tile);
         }
       } else if (choice.kind === 'build') {
-        applied = choice.reason==='boatbuilding' ? deliverTimber(state,agent,tick,emit) : this.#contribute(agent, choice.tile, tick, emit);
+        applied = choice.reason==='shipyard' ? workAtYard(state,agent,tick,emit) :
+          choice.reason==='boatbuilding' ? deliverTimber(state,agent,tick,emit) : this.#contribute(agent, choice.tile, tick, emit);
       } else if (choice.kind === 'rest') {
         const sheltered = this.#sites.get(agent.tile)?.completed != null;
         const fire = sheltered && state.tech.includes('fire') ? 18 : 0;
@@ -639,6 +641,8 @@ export class Simulation {
     const sim = new Simulation(generate(resolveConfig(target.config), !!target.grid.biome));
     if(target.boatbuildingAfter!==undefined) sim.#state.boatbuildingAfter=target.boatbuildingAfter;
     else delete sim.#state.boatbuildingAfter;
+    if(target.shipyardsAfter!==undefined) sim.#state.shipyardsAfter=target.shipyardsAfter;
+    else delete sim.#state.shipyardsAfter;
     sim.#replayUntil(target, until);
     return sim;
   }

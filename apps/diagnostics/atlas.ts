@@ -522,6 +522,8 @@ export class Atlas {
     const terrain = zone?.habitats[kind-1] ?? ['Ocean', 'Coast', 'Plains', 'Forest', 'Highland'][kind];
     const town = world.governments[world.claims[tile] - 1];
     const v=villageAt(world,tile);
+    const yard=v?.boat?.yard;
+    if(yard && tile===yard.berth) return yard.vessel ? yard.vessel.name+' · Moored · '+yard.vessel.capacity+' seats' : v!.name+' · Shipyard';
     const farm=v?.farms.find(f=>f.tile===tile);
     const site=world.shelters.find(s=>s.tile===tile);
     const detail=farm ? 'Field · '+CROP_STAGES[farm.growth] : site ? site.completed===null ?

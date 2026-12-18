@@ -3,7 +3,18 @@ import type { Agent, EventFact, Intent, State } from './model.ts';
 import { neighbors, tileDistance } from './spatial.ts';
 
 export const STUDY_DAYS=3, TIMBER_COST=8, SHORE_RANGE=6;
+export const DOCK_COST=3, WORK_INTERVAL=3, PASSENGERS=4;
+export const YARD_STAGES=['Staking out the dock','Setting pilings','Laying the deck','Laying the keel',
+  'Fitting ribs','Planking the hull','Fitting benches','Rigging the sail','Ready to launch'] as const;
+export interface Shipyard {
+  shore:number;
+  berth:number;
+  used:number;
+  lastWork:number|null;
+  vessel?:{name:string;owner:number;capacity:number;builder:number;launched:number};
+}
 export interface Boatbuilding {
+  yard?:Shipyard;
   studies:number;
   learned:number|null;
   inventor:number|null;
@@ -31,20 +42,98 @@ export function neighborhood(terrain:Uint8Array,size:number,center:number) {
   return {back,shore};
 }
 
-export function boatJobs(state:State,live:Agent[],tick:number,jobs:Map<number,Intent>,emit:Emit) {
+// A berth occupies one water cell. Workers always stand on the adjacent land cell.
+function reserveYard(state:State,back:Map<number,number>):Shipyard|undefined {
+  const taken=new Set<number>();
+  for(const v of state.villages??[]) {
+    const yard=v.boat?.yard;
+    if(yard) {taken.add(yard.shore);taken.add(yard.berth);}
+  }
+  for(const shore of back.keys()) {
+    if(taken.has(shore)) continue;
+    for(const berth of neighbors(shore,state.config.size)) {
+      if(!state.grid.terrain[berth] && !taken.has(berth)) return {shore,berth,used:0,lastWork:null};
+    }
+  }
+}
+
+// Route from the work site through the village's reachable land only.
+function yardJob(state:State,live:Agent[],tick:number,jobs:Map<number,Intent>,studying:Set<number>,
+  yard:Shipyard,back:Map<number,number>) {
+  if(!back.has(yard.shore) || !shiftReady(yard,tick)) return;
+  const next=new Map([[yard.shore,yard.shore]]),rank=new Map([[yard.shore,0]]),queue=[yard.shore];
+  for(let i=0;i<queue.length;i++) {
+    for(const n of neighbors(queue[i],state.config.size)) {
+      if(!back.has(n) || next.has(n)) continue;
+      next.set(n,queue[i]);
+      rank.set(n,queue.length);
+      queue.push(n);
+    }
+  }
+  let worker:Agent|undefined, best=Infinity;
+  for(const a of live) {
+    if(!next.has(a.tile) || !available(a,state,tick,jobs,studying)) continue;
+    const priority=rank.get(a.tile)!;
+    if(priority<best) {worker=a;best=priority;}
+  }
+  if(worker) jobs.set(worker.id,{kind:worker.tile===yard.shore?'build':'move',tile:next.get(worker.tile)!,
+    reason:'shipyard',resource:null,score:86});
+}
+
+function available(a:Agent,state:State,tick:number,jobs:Map<number,Intent>,studying:Set<number>) {
+  return !a.sick && !a.death && a.id!==state.god?.controlled && !studying.has(a.id) && !jobs.has(a.id) &&
+    ageAt(a,tick)>=ADULT_AGE && a.hunger<320 && a.thirst<320 && a.fatigue<400;
+}
+
+export function shiftReady(yard:Shipyard,tick:number) {
+  const hour=tick%HOURS_PER_DAY;
+  return !yard.vessel && hour>=6 && hour<18 && (yard.lastWork===null || tick-yard.lastWork>=WORK_INTERVAL);
+}
+
+export function vesselName(center:number,port:string) {
+  return ['Star','Dawn','Swift','Pearl','Wind','Rose'][center%6]+' of '+port;
+}
+
+export function workAtYard(state:State,a:Agent,tick:number,emit:Emit) {
+  const v=state.villages?.find(v=>v.boat?.yard?.shore===a.tile);
+  const boat=v?.boat, yard=boat?.yard;
+  if(!v || !boat?.learned || !yard || !shiftReady(yard,tick) || a.death || a.sick || ageAt(a,tick)<ADULT_AGE ||
+    state.shipyardsAfter===undefined || tick<=state.shipyardsAfter || state.grid.terrain[yard.berth] ||
+    !neighborhood(state.grid.terrain,state.config.size,v.center).back.has(yard.shore)) return false;
+  const fact={tile:yard.berth,agent:a.id,name:v.name,vessel:vesselName(v.center,v.name)};
+  if(boat.timber+yard.used!==TIMBER_COST) return false;
+  yard.lastWork=tick;
+  if(yard.used<TIMBER_COST) {
+    boat.timber--;
+    yard.used++;
+    if(yard.used===1) emit({kind:'yard-started',...fact});
+    if(yard.used===DOCK_COST) emit({kind:'dock-built',...fact});
+  } else {
+    yard.vessel={name:fact.vessel,owner:v.center,capacity:PASSENGERS,builder:a.id,launched:tick};
+    emit({kind:'boat-launched',...fact});
+  }
+  return true;
+}
+
+export function boatJobs(state:State,live:Agent[],tick:number,jobs:Map<number,Intent>,emit:Emit,manualShore?:number) {
   const hour=tick%HOURS_PER_DAY;
   if(state.boatbuildingAfter===undefined || tick<=state.boatbuildingAfter || hour<6 || hour>=18) return;
   const size=state.config.size;
   const studying=new Set<number>();
   for(const v of state.villages??[]) {
-    if(v.houses.length<2 || v.boat?.timber===TIMBER_COST || (!v.boat?.learned && hour!==12)) continue;
+    if(v.houses.length<2 || v.boat?.yard?.vessel || (!v.boat?.learned && hour!==12)) continue;
+    const stocked=v.boat?.timber===TIMBER_COST || !!v.boat?.yard;
+    if(stocked && (state.shipyardsAfter===undefined || tick<=state.shipyardsAfter)) continue;
     const {back,shore}=neighborhood(state.grid.terrain,size,v.center);
     if(shore===undefined) continue;
+    if(stocked && v.boat) {
+      const yard=v.boat.yard??=reserveYard(state,back);
+      if(yard && manualShore!==yard.shore) yardJob(state,live,tick,jobs,studying,yard,back);
+      continue;
+    }
     let worker:Agent|undefined, best=-Infinity;
     for(const a of live) {
-      if(tileDistance(a.tile,v.center,size)>SHORE_RANGE || !back.has(a.tile) || a.sick || a.death ||
-        a.id===state.god?.controlled || studying.has(a.id) || jobs.has(a.id) || ageAt(a,tick)<ADULT_AGE ||
-        a.hunger>=320 || a.thirst>=320 || a.fatigue>=400) continue;
+      if(tileDistance(a.tile,v.center,size)>SHORE_RANGE || !back.has(a.tile) || !available(a,state,tick,jobs,studying)) continue;
       const score=!v.boat?.learned ? a.genius+a.curiosity :
         (a.wood?100:state.grid.wood[a.tile]?50:0)-tileDistance(a.tile,v.center,size);
       if(score>best) {worker=a;best=score;}
@@ -86,7 +175,7 @@ export function boatJobs(state:State,live:Agent[],tick:number,jobs:Map<number,In
 
 export function deliverTimber(state:State,a:Agent,tick:number,emit:Emit) {
   const v=state.villages?.find(v=>v.center===a.tile);
-  if(!v?.boat?.learned || !a.wood || ageAt(a,tick)<ADULT_AGE || v.boat.timber>=TIMBER_COST ||
+  if(!v?.boat?.learned || v.boat.yard || !a.wood || ageAt(a,tick)<ADULT_AGE || v.boat.timber>=TIMBER_COST ||
     neighborhood(state.grid.terrain,state.config.size,v.center).shore===undefined) return false;
   a.wood--;
   if(++v.boat.timber===TIMBER_COST) emit({kind:'timber-ready',tile:v.center,agent:a.id,name:v.name});

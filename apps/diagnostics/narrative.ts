@@ -72,6 +72,9 @@ export function describe(event: WorldEvent, people: readonly Person[], religions
     case 'birth': return `${when}: ${name(event.agent)} was born to ${namesOf(people, event.parents).join(' and ')}.`;
     case 'death': return `${when}: ${name(event.agent)} died of ${cause(event.cause)}.`;
     case 'family-formed': return `${when}: ${name(event.agent)} and ${name(event.partner)} formed a household.`;
+    case 'yard-started': return when+' · '+name(event.agent)+' began work on the shipyard at '+event.name+'.';
+    case 'dock-built': return when+' · '+name(event.agent)+' finished the dock at '+event.name+'.';
+    case 'boat-launched': return when+' · '+name(event.agent)+' launched '+event.vessel+' at the new dock.';
     case 'boatbuilding': return when+' · '+name(event.agent)+' discovered boatbuilding at '+event.name+'.';
     case 'timber-ready': return when+' · '+name(event.agent)+' delivered the final log for '+event.name+'’s first boat.';
     case 'project': return when + ' · ' + name(event.agent) + ' finished the ' + ecosystems[event.zone].project.toLowerCase() + ' at ' + event.name + '.';

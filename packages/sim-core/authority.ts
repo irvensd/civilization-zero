@@ -10,7 +10,7 @@ import { personality } from './personality.ts';
 import { mix32 } from './random.ts';
 
 export const BRUSHES = ['plains', 'forest', 'highland', 'coast', 'ocean', 'spring', 'orchard', 'herd'] as const;
-export const ORDERS = ['north', 'south', 'east', 'west', 'eat', 'drink', 'forage', 'fetch', 'chop', 'deliver', 'extract', 'build', 'rest', 'wait'] as const;
+export const ORDERS = ['north', 'south', 'east', 'west', 'eat', 'drink', 'forage', 'fetch', 'chop', 'deliver', 'shipyard', 'extract', 'build', 'rest', 'wait'] as const;
 export const TRAITS = ['curiosity', 'genius', 'thrift', 'temper', 'openness', 'ambition', 'loyalty', 'generosity', 'forgiveness'] as const;
 const PERSONAL = ['possess', 'release', 'heal', 'supply', 'immortal', 'revive'] as const;
 const GLOBAL = ['heal', 'supply', 'knowledge', 'protection', 'needs'] as const;
@@ -77,12 +77,17 @@ function paint(state: State, cmd: Extract<GodCommand, {type: 'paint'}>): string 
   const { grid, ledger, config: { size } } = state;
   const { brush, tiles, radius } = cmd;
   const protectedTiles = new Set([...state.agents, ...state.shelters, ...state.signs].map(a => a.tile));
+  const berths = new Set<number>();
+  for(const v of state.villages??[]) {
+    const yard=v.boat?.yard;
+    if(yard) {protectedTiles.add(yard.shore);berths.add(yard.berth);}
+  }
   const changed = new Set<number>();
   let skipped = 0;
   for (const t of brushArea(tiles, radius, size)) {
     const old = grid.terrain[t];
     if (!t || t < size || t >= size * size - size || t % size === 0 || t % size === size - 1 ||
-      (brush === 'ocean' && protectedTiles.has(t)) || (!old && !Object.hasOwn(LAND, brush))) { skipped++; continue; }
+      berths.has(t) || (brush === 'ocean' && protectedTiles.has(t)) || (!old && !Object.hasOwn(LAND, brush))) { skipped++; continue; }
     const terrain = Object.hasOwn(LAND, brush) ? LAND[brush as keyof typeof LAND] : old;
     const setStock = (key: 'food' | 'water', amount: number) => {
       const delta = amount - grid[key][t];
@@ -117,7 +122,7 @@ function paint(state: State, cmd: Extract<GodCommand, {type: 'paint'}>): string 
     }
     changed.add(t);
   }
-  if (!changed.size) throw new Error(skipped ? 'Choose an interior tile. People, graves, shelters and omens stay on dry land.' : 'That terrain is already here.');
+  if (!changed.size) throw new Error(skipped ? 'Choose an interior tile. People, graves, shelters and omens stay on dry land. Shipyards are protected.' : 'That terrain is already here.');
   if (Object.hasOwn(LAND,brush)) repairLand(state);
   for (const a of state.agents) {
     a.memory = a.memory.filter(o => !changed.has(o.tile));
@@ -146,6 +151,7 @@ export function directIntent(a: Agent, size: number, action: Order = 'wait'): In
       break;
     case 'eat': case 'drink': choice.kind = 'consume'; choice.resource = action === 'eat' ? 'food' : 'water'; break;
     case 'forage': case 'fetch': choice.kind = 'gather'; choice.resource = action === 'forage' ? 'food' : 'water'; break;
+    case 'shipyard': choice.kind='build'; choice.reason='shipyard'; break;
     case 'deliver': choice.kind='build'; choice.reason='boatbuilding'; break;
     case 'chop': choice.kind = 'collect-wood'; break;
     default: choice.kind = action;

@@ -1,3 +1,5 @@
+import { DOCK_COST, TIMBER_COST } from '../../packages/sim-core/boatbuilding.ts';
+import type { Shipyard } from '../../packages/sim-core/boatbuilding.ts';
 import { ecosystems } from '../../packages/sim-core/ecosystems.ts';
 import type { Environment } from './landscape.ts';
 import type { Snapshot } from './protocol.ts';
@@ -8,13 +10,15 @@ type Context = CanvasRenderingContext2D;
 
 export function villageAt(world:Snapshot,tile:number) {
   const villages=world.villages??[];
-  return villages.find(v=>v.houses.includes(tile) || v.farms.some(f=>f.tile===tile))
+  return villages.find(v=>v.boat?.yard?.berth===tile)
+    ?? villages.find(v=>v.houses.includes(tile) || v.farms.some(f=>f.tile===tile))
     ?? villages.find(v=>v.roads.some(edge=>edge.includes(tile)));
 }
 
 export function builtLand(world:Snapshot) {
   const tiles=new Set(world.shelters.map(s=>s.tile));
   for (const v of world.villages??[]) {
+    if(v.boat?.yard) tiles.add(v.boat.yard.berth);
     for (const field of v.farms) tiles.add(field.tile);
     for (const [a,b] of v.roads) { tiles.add(a); tiles.add(b); }
   }
@@ -144,6 +148,77 @@ function cottage(c:Context,wood:number,roof:string[],hall:number,night:boolean) 
   }
 }
 
+// Rotate the pier to face the water, keeping the vessel upright from every shore.
+function shipyard(c:Context,yard:Shipyard,size:number,night:boolean,tick:number) {
+  const {rect,dot,path}=brushes(c);
+  const {shore,berth,used,vessel}=yard;
+  const dx=berth%size-shore%size,dy=Math.floor(berth/size)-Math.floor(shore/size);
+  c.save();
+  c.rotate(Math.atan2(dy,dx));
+  const beam='#553329',oak='#bd7540',sun='#ffda89';
+  if(used>=2) {
+    rect('#10293877',-49,-10,36,27);
+    for(const y of [-10,8]) path(beam,4,-48,y,-15,y);
+    for(let x=-49;x<(used>=DOCK_COST?-15:-32);x+=5) {
+      rect(beam,x,-11,5,22);rect(oak,x,-11,4,20);rect(sun,x,-11,1.4,19);
+    }
+  }
+  for(const x of [-43,-18]) for(const y of [-10,10]) {
+    if(!used && x===-18) continue;
+    dot('#24303c88',x+2,y+3,5,4);
+    dot(beam,x,y,4);dot(sun,x,y-1,2.8);dot(oak,x,y-1,1.4);
+  }
+  if(used>=DOCK_COST) {
+    path(beam,3,-18,-10,-18,-20);
+    dot('#542d1b',-18,-21,5);dot(night?'#fffdb7':'#ff9a36',-18,-21,3.4);
+    if(night) dot('#ffbd544d',-18,-21,11);
+    if(!vessel) {
+      for(const y of [-6,6]) {path(beam,4,-18,y,22,y);path(sun,1,-18,y-1,22,y-1);}
+    } else path('#ffe1a8',1.6,-18,10,-5,10,10,2);
+  }
+  c.restore();
+  if(used<=DOCK_COST) return;
+
+  const age=vessel?tick-vessel.launched:0;
+  const offset=vessel?8+Math.min(4,age*2):0;
+  c.translate(dx*offset,dy*offset);
+  if(vessel) {
+    dot('#092f518c',1,16,25,7);
+    const splash=age<3?'#f1ffff':'#9be9ee';
+    path(splash,2,-22,17,-13,19,6,19,20,16);
+    path(splash,1,-10,22,4,22);
+    if(age<3) for(const x of [-24,-19,19,24]) dot(splash,x,15-Math.abs(x%5)*2,1.7);
+  }
+  path(beam,5,-22,6,-14,14,12,14,24,3);
+  path(sun,2,-22,6,-14,14,12,14,24,3);
+  if(used>=DOCK_COST+2) {
+    for(const x of [-14,-7,0,7,14]) path(oak,3,x,12,x-3,2,x+2,-1);
+  }
+  if(used>=DOCK_COST+3) {
+    path('#452324',0,-25,3,-10,6,11,6,26,0,17,13,10,17,-13,17,-21,12);
+    path('#ab4925',0,-22,6,-5,9,12,8,22,4,15,12,9,14,-13,14);
+    path('#ffb454',2,-23,4,-6,7,12,6,24,2);
+    path('#ffd98f',1.4,-16,10,-6,12,10,11,17,9);
+  }
+  if(used>=DOCK_COST+4) {
+    path(beam,3,-3,6,-3,-22);
+    for(const x of [-14,7,14]) path(sun,2,x,5,x+2,0);
+    path('#45302b',1,-20,3,-3,-21,19,2);
+  }
+  if(used===TIMBER_COST) {
+    path('#fff0c9',5,-17,0,-2,1,14,0);
+    path('#bb4228',0,-3,-23,12,-20,-3,-16);
+    if(vessel) {
+      path('#57322b',0,-4,-20,-18,-5,-20,2,-4,3);
+      path('#ffedba',0,-5,-18,-17,-5,-18,0,-5,1);
+      path('#fffdf2',0,-1,-17,14,-10,18,0,-1,2,2,-7);
+      path('#1d998f',0,-1,-15,15,-7,16,-4,1,-10);
+      path('#efba68',1,-16,0,-6,-12,-6,0);
+      dot('#ffcc64',-3,-23,2);
+    }
+  }
+}
+
 export function drawSettlements(c:Context,world:Snapshot,at:(tile:number)=>Point,u:number,env:Environment) {
   const night=env.darkness>.2, winter=env.season==='winter';
   const frosty=(t:number)=>winter && ecosystems[world.biome?.[t]??0]?.frost!==false;
@@ -205,6 +280,12 @@ export function drawSettlements(c:Context,world:Snapshot,at:(tile:number)=>Point
       }
     });
     if(site.completed!==null && u>36) smoke.push({point,tile:site.tile});
+  }
+  for(const v of villages) {
+    const yard=v.boat?.yard;
+    if(!yard || u<4 || !visible(at(yard.berth))) continue;
+    if(u<14) dot(yard.vessel?'#fff4af':'#6de9df',...at(yard.berth),2.4);
+    else stamp(yard.berth,()=>shipyard(c,yard,world.size,night,world.summary.tick));
   }
   for(const shop of world.businesses) if(shop.closed===null && visible(at(shop.tile))) {
     const color=shop.good==='food'?'#e45832':'#2d8aa5';
