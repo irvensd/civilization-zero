@@ -29,6 +29,8 @@ export class Moments {
       if(event.kind==='yard-started' || event.kind==='dock-built' || event.kind==='boat-launched')
         this.#items.push({...base,color:'#ffe2a1',cast:true,label:event.kind==='yard-started'?'Shipyard started':
           event.kind==='dock-built'?'Dock complete':event.vessel+' launched'});
+      if(event.kind==='departed' || (event.kind==='landfall' && !this.#items.some(m=>m.tile===event.tile && m.label.startsWith('Landfall'))))
+        this.#items.push({...base,color:'#a4fff1',cast:false,label:event.kind==='departed'?'Bound for '+event.region:'Landfall · '+event.region});
       if(event.kind==='harvest') this.#items.push({...base,color:'#d6ff8d',label:'+'+event.food+' food',cast:false});
     }
     this.#items=this.#items.slice(-12);
@@ -58,7 +60,7 @@ export class Moments {
       if(m.label && unit>18*ratio) {
         c.font='700 '+13*ratio+'px DM,sans-serif';
         c.textAlign='center';c.strokeStyle='#122028';c.lineWidth=3*ratio;
-        const top=-unit*.6-30*p*ratio;
+        const top=m.label.startsWith('Landfall') ? unit*.78+18*p*ratio : -unit*.6-30*p*ratio;
         c.strokeText(m.label,0,top);c.fillText(m.label,0,top);
       }
       c.restore();

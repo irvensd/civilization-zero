@@ -5,12 +5,12 @@ import { Simulation } from '../packages/sim-core/simulation.ts';
 import { MASSIVE } from '../packages/sim-core/model.ts';
 import { decodeSave, encodeSave, stateDigest } from '../packages/sim-format/checkpoint.ts';
 
-// Golden states for rules version 18. Changes to intentional simulation rules require
+// Golden states for rules version 19. Changes to intentional simulation rules require
 // reviewing these fingerprints, independently of machine-dependent timings.
 const expected = new Map([
-  [100,'4ad506315324eec5c8d4a867a102ca9b3521328104545bbd2aafb409a50238d1'],
-  [512,'cd8ac97dfcd8a8646974ad0652283a8cb981f258129b4a6f26a668303aa5e2af'],
-  [1024,'05c12c49bb6158250d537955f2c882010a98a9a19a466630a9eefe0248284823']
+  [100,'7d332bc17e05d5c88b6527d638be762dfe9177e432e78dc1b0a2f2c04c3710f7'],
+  [512,'76fc7d1bebbd6b90bf8d2ce40f1b98a0c79a441ad8be02ac987febdf29bdcbfd'],
+  [1024,'1921fa7ff67bbd9462975c70b36973154c735200f76134d31232a95c71db2ab1']
 ]);
 const args=process.argv.slice(2);
 const populations=args.filter(a=>!a.startsWith('--')).map(Number);

@@ -7,6 +7,7 @@ export const DOCK_COST=3, WORK_INTERVAL=3, PASSENGERS=4;
 export const YARD_STAGES=['Staking out the dock','Setting pilings','Laying the deck','Laying the keel',
   'Fitting ribs','Planking the hull','Fitting benches','Rigging the sail','Ready to launch'] as const;
 export interface Shipyard {
+  voyage?:import('./voyages.ts').Voyage;
   shore:number;
   berth:number;
   used:number;
@@ -115,6 +116,22 @@ export function workAtYard(state:State,a:Agent,tick:number,emit:Emit) {
   return true;
 }
 
+// Find the next connected step to timber without leaving the work area.
+export function woodStep(tile:number,size:number,back:Map<number,number>,wood:Uint8Array) {
+  const queue=[tile], first=new Map([[tile,tile]]);
+  for(let i=0;i<queue.length;i++) {
+    const t=queue[i];
+    for(const n of neighbors(t,size)) {
+      if(!back.has(n) || first.has(n)) continue;
+      const step=t===tile?n:first.get(t)!;
+      if(wood[n]) return step;
+      first.set(n,step);
+      queue.push(n);
+    }
+  }
+  return tile;
+}
+
 export function boatJobs(state:State,live:Agent[],tick:number,jobs:Map<number,Intent>,emit:Emit,manualShore?:number) {
   const hour=tick%HOURS_PER_DAY;
   if(state.boatbuildingAfter===undefined || tick<=state.boatbuildingAfter || hour<6 || hour>=18) return;
@@ -155,17 +172,7 @@ export function boatJobs(state:State,live:Agent[],tick:number,jobs:Map<number,In
     let target=tile;
     if(worker.wood) target=back.get(tile)!;
     else if(!state.grid.wood[tile]) {
-      const queue=[tile],first=new Map([[tile,tile]]);
-      for(let i=0;i<queue.length && target===tile;i++) {
-        const t=queue[i];
-        for(const n of neighbors(t,size)) {
-          if(!back.has(n) || first.has(n)) continue;
-          const step=t===tile?n:first.get(t)!;
-          if(state.grid.wood[n]) {target=step;break;}
-          first.set(n,step);
-          queue.push(n);
-        }
-      }
+      target=woodStep(tile,size,back,state.grid.wood);
       if(target===tile) continue;
     }
     jobs.set(worker.id,{kind:target!==tile?'move':worker.wood?'build':'collect-wood',

@@ -182,7 +182,9 @@ function renderMap() {
   get<HTMLButtonElement>('zoom-out').disabled = zoom === 'whole';
   get('inspect').hidden = following === null && place === null;
   mapText('marker',following !== null ? named(following) : (place===null ? undefined : villageAt(world,place)?.name) ?? 'Land');
-  const tile = (following === null ? undefined : world.people[following - 1]?.tile) ?? place;
+  const watch=atlas.watched;
+  const tile = (following === null ? undefined : world.people[following - 1]?.tile) ?? watch?.voyage?.tile ?? watch?.berth ?? place;
+  if(watch?.vessel) mapText('marker',watch.vessel.name);
   mapText('tile-info',tile === null ? 'Tap land to explore' : atlas.describe(tile, world));
   mapText('map-legend',legends[layer]);
 }
@@ -236,6 +238,7 @@ function follow(id: number | null) {
     const {x,y}=atlas.camera.view;
     atlas.center(x,y);
   }
+  atlas.watchPort=null;
   following = id;
   place = null;
   picker.value = id === null ? '' : String(id);
@@ -266,6 +269,10 @@ function why(person: PersonView): string {
     if (d.kind === 'steal') return 'Went to steal from a stall, but someone was guarding it.';
     return 'Tried to act, but could not finish that action this hour.';
   }
+  if(d.reason==='outpost') return 'Building a shelter at the landing site.';
+  if(d.reason==='sailing') return 'Aboard a ship. Follow the voyage in Villages.';
+  if(d.reason==='embark') return 'Walking to the departure shore.';
+  if(d.reason==='landfall') return 'Stepping off the boat to explore a new shore.';
   if(d.reason==='shipyard') return d.kind==='build' ? 'Working at the shipyard.' : 'Walking to the shipyard.';
   if(d.reason==='boatbuilding') return d.kind==='build' ? 'Delivered timber to the founding house.' :
     d.kind==='collect-wood' ? 'Cutting timber for a boat.' : person.wood ? 'Bringing timber to the founding house.' : 'Looking for boat timber.';
@@ -357,6 +364,9 @@ function headline(event: WorldEvent) {
     case 'birth': return `${named(event.agent)} was born to ${event.parents.map(named).join(' and ')} (generation ${event.generation}).`;
     case 'family-formed': return `${named(event.agent)} and ${named(event.partner)} formed a household.`;
     case 'village-growth': return event.name + ' is now a ' + stage(event.houses).toLowerCase() + ' with ' + event.houses + (event.houses===1?' home.':' homes.');
+    case 'boarded': return named(event.agent)+' boarded '+event.vessel+' for '+event.region+'.';
+    case 'departed': return event.vessel+' set sail for '+event.region+'.';
+    case 'landfall': return named(event.agent)+' stepped ashore on '+event.region+'.';
     case 'yard-started': return named(event.agent)+' started a shipyard at '+event.name+'.';
     case 'dock-built': return event.name+' finished its dock. Work can begin on '+event.vessel+'.';
     case 'boat-launched': return named(event.agent)+' launched '+event.vessel+'.';
@@ -404,7 +414,11 @@ function renderNews(force = false) {
       if(event.kind==='yard-started' || event.kind==='dock-built' || event.kind==='boat-launched') {
         visit(event.tile);page('villages',!phone.matches);return;
       }
-      atlas.reset();following = null; picker.value = ''; place = event.tile;
+      if(event.kind==='boarded' || event.kind==='departed' || event.kind==='landfall') {
+        const port=world?.villages.find(v=>v.name===event.name);
+        if(port) {watchBoat(port.center);page('villages',!phone.matches);return;}
+      }
+      atlas.watchPort=null;atlas.reset();following = null; picker.value = ''; place = event.tile;
       redraw(); renderPerson();
       setZoom('close'); hideMobile();
       overview.focus({ preventScroll: true });
@@ -509,6 +523,7 @@ function renderTrends() {
 }
 function update(snapshot: Snapshot) {
   if (snapshot.fresh) {
+    atlas.watchPort=null;
     place=null;
     following = snapshot.size!==MASSIVE && snapshot.summary.tick===0 && !snapshot.people[25]?.death ? 26 : null;
     zoom = following || place!==null ? 'street' : 'whole';
@@ -761,7 +776,20 @@ atlas.planet.visit=tile=>{
   }
   setLayer('people');setZoom('detail');hideMobile();
 };
-const panel=villagePanel(visit);
+function watchBoat(center:number) {
+  visit(center);
+  if(get('villages').hidden) page('villages',!phone.matches);
+  atlas.watchPort=center;
+  redraw();
+}
+const panel=villagePanel(visit,watchBoat,origin=>atlas.planet.destinations(origin),(tile,destination)=>{
+  stop();
+  const message:Request={command:'god',action:{type:'voyage',tile,destination}};
+  if(busy) queued=message;
+  else request(message);
+  watchBoat(tile);
+});
+get('mode').addEventListener('change',()=>{if(world)panel.update(world,place);});
 get('scan-villages').onclick=()=>{tools.cancel();follow(null);setLayer('lands');setZoom('whole');hideMobile();};
 get('config').addEventListener('submit', event => { event.preventDefault(); stop(); request({command:'new'},'Charting continents and oceans…'); });
 for (const button of buttons) button.addEventListener('click', () => request({ command: 'advance', ticks: Number(button.dataset.ticks) }, 'Skipping ahead…'));
@@ -826,6 +854,13 @@ atlas.canvas.addEventListener('click', event => {
   if(region!==undefined) {atlas.planet.visit?.(region);return;}
   const center=atlas.findSettlement(event);
   if(center!==undefined) { visit(center);if(!atlas.scenic) page('villages',!phone.matches);return; }
+  const hit=atlas.findTile(event,true);
+  const vessel=world.villages.find(v=>v.boat?.yard?.voyage?.tile===hit);
+  if(vessel) {
+    watchBoat(vessel.center);
+    if(!atlas.scenic) page('villages',!phone.matches);
+    return;
+  }
   const id = atlas.findPerson(event, world);
   if (id !== null) {
     follow(id);
@@ -834,7 +869,7 @@ atlas.canvas.addEventListener('click', event => {
     else if (!phone.matches && !document.body.classList.contains('collapsed')) page('characters');
     return;
   }
-  const target = atlas.findTile(event,true);
+  const target = hit;
   if(target!==null && world.villages.some(v=>v.boat?.yard?.berth===target)) {
     visit(target);
     if(!atlas.scenic) page('villages',true);

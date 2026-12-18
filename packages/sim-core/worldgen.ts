@@ -288,7 +288,7 @@ export function generate(config: WorldConfig, regional = config.size === MASSIVE
       initial.water+=grid.water[t];
       game+=grid.game[t];
     }
-    return { ...(grid.biome?{boatbuildingAfter:0,shipyardsAfter:0}:{}),config, tick: 0, nextEvent: 1, founderRandomState, grid, agents, shelters: [], businesses: [], tech: [], religions, governments: [],
+    return { ...(grid.biome?{boatbuildingAfter:0,shipyardsAfter:0,sailingAfter:0}:{}),config, tick: 0, nextEvent: 1, founderRandomState, grid, agents, shelters: [], businesses: [], tech: [], religions, governments: [],
       tallies: { fights: 0, thefts: 0, trades: 0 }, divine: [], signs: [], chronicle: [],
       ledger: { initial, regrown: { food: 0, water: 0 }, granted: { food: 0, water: 0 }, hunted: { food: 0, water: 0 },
         consumed: { food: 0, water: 0 }, lost: { food: 0, water: 0 }, woodRegrown: 0, woodLost: 0,

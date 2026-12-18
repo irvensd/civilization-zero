@@ -1,6 +1,8 @@
+import { sailStep } from '../sim-core/voyages.ts';
+import type { Voyage } from '../sim-core/voyages.ts';
 import { PASSENGERS, SHORE_RANGE, STUDY_DAYS, TIMBER_COST, vesselName } from '../sim-core/boatbuilding.ts';
 import { PROJECT_COST, zones } from '../sim-core/ecosystems.ts';
-import { MASSIVE, MASSIVE_V15, MASSIVE_V16, MASSIVE_V17, PLANET_VERSIONS } from '../sim-core/model.ts';
+import { MASSIVE, MASSIVE_V15, MASSIVE_V16, MASSIVE_V17, MASSIVE_V18, PLANET_VERSIONS } from '../sim-core/model.ts';
 import { upgradeNames } from '../sim-core/names.ts';
 import { readCommand } from '../sim-core/authority.ts';
 import { BOND_LIMIT, MEMORY_SLOTS, MOMENTS, personality } from '../sim-core/personality.ts';
@@ -15,11 +17,11 @@ const MAGIC = 'civilization-zero';
 const gridKeys = ['terrain', 'elevation', 'foodCap', 'waterCap', 'food', 'water', 'wood', 'soil', 'paths', 'claims', 'game'] as const;
 const regionalKeys = [...gridKeys, 'biome', 'deposit'] as const;
 const layers = (grid: Grid) => grid.biome ? regionalKeys : gridKeys;
-export const versionsFor = (state: State) => state.config.size !== MASSIVE ? VERSIONS : state.shipyardsAfter!==undefined ? PLANET_VERSIONS : state.boatbuildingAfter!==undefined ? MASSIVE_V17 : state.grid.biome ? MASSIVE_V16 : MASSIVE_V15;
+export const versionsFor = (state: State) => state.config.size !== MASSIVE ? VERSIONS : state.sailingAfter!==undefined ? PLANET_VERSIONS : state.shipyardsAfter!==undefined ? MASSIVE_V18 : state.boatbuildingAfter!==undefined ? MASSIVE_V17 : state.grid.biome ? MASSIVE_V16 : MASSIVE_V15;
 const actions = ['extract', 'consume', 'gather', 'move', 'rest', 'wait', 'share', 'collect-wood', 'build', 'attack', 'trade', 'steal', 'stock', 'withdraw'] as const;
-const reasons = ['shipyard','boatbuilding','reserves', 'exploration', 'known-resource', 'need', 'fatigue', 'idle', 'help', 'shelter', 'family', 'illness', 'desperation', 'revenge', 'business', 'village', 'sign'] as const;
+const reasons = ['outpost','embark','sailing','landfall','shipyard','boatbuilding','reserves', 'exploration', 'known-resource', 'need', 'fatigue', 'idle', 'help', 'shelter', 'family', 'illness', 'desperation', 'revenge', 'business', 'village', 'sign'] as const;
 const outcomes = ['applied', 'unavailable'] as const;
-const eventKinds = ['yard-started','dock-built','boat-launched','boatbuilding','timber-ready','project','resource-discovered', 'resource-depleted', 'death', 'shared', 'shelter-built', 'family-formed', 'birth',
+const eventKinds = ['boarded','departed','landfall','yard-started','dock-built','boat-launched','boatbuilding','timber-ready','project','resource-discovered', 'resource-depleted', 'death', 'shared', 'shelter-built', 'family-formed', 'birth',
   'fight', 'theft', 'fell-ill', 'business-opened', 'business-closed', 'business-inherited', 'trade', 'tech-discovered',
   'religion-founded', 'converted', 'sign', 'miracle', 'village-growth', 'harvest', 'government-formed'] as const;
 const targeting = new Set(['share', 'attack', 'trade', 'steal', 'stock', 'withdraw']);
@@ -56,7 +58,8 @@ function encodeGrid(grid: Grid): Record<(typeof gridKeys)[number], string> {
 
 function canonicalPayload(state: State, encoded=encodeGrid(state.grid)) {
   const { config, tick, nextEvent, founderRandomState, grid, agents, ledger, shelters, businesses, tech, religions, governments, tallies, divine, signs, chronicle } = state;
-  return { ...(state.shipyardsAfter!==undefined?{shipyardsAfter:state.shipyardsAfter}:{}),
+  return { ...(state.sailingAfter!==undefined?{sailingAfter:state.sailingAfter}:{}),
+    ...(state.shipyardsAfter!==undefined?{shipyardsAfter:state.shipyardsAfter}:{}),
     ...(state.boatbuildingAfter!==undefined?{boatbuildingAfter:state.boatbuildingAfter}:{}),config, tick, nextEvent, founderRandomState, grid: encoded,
     agents: agents.filter(a => !a.death), archive: agents.filter(a => a.death), ledger, shelters, businesses, tech, religions, governments, tallies, divine, signs, chronicle, ...(state.villages ? { villages: state.villages } : {}), ...(state.god ? { god: state.god } : {}) };
 }
@@ -196,7 +199,7 @@ function loadSocial(value: unknown, id: number, count: number, born: number, unt
     legacy: integer(raw.legacy, -25, 25, 'family reputation'), bonds, moments };
 }
 
-function loadAgent(value: unknown, i: number, grid: Grid, tick: number, count: number, edited: boolean, created: number | undefined, legacySeed?: number): Agent {
+function loadAgent(value: unknown, i: number, grid: Grid, tick: number, count: number, edited: boolean, created: number | undefined, sailing:boolean, legacySeed?: number): Agent {
   const obj = object(value, 'agent');
   const id = integer(obj.id, i + 1, i + 1, 'agent id');
   function tileField(raw: unknown, field: string): number {
@@ -218,7 +221,7 @@ function loadAgent(value: unknown, i: number, grid: Grid, tick: number, count: n
   const rawDeath = obj.death === null ? null : object(obj.death, 'death');
   const action = rawDecision === null ? null : tag(rawDecision.kind, actions, 'action');
   const decision = rawDecision && action && { kind: action, reason: tag(rawDecision.reason, reasons, 'reason'),
-    score: integer(rawDecision.score, 0, 2048, 'score'), tile: edited ? integer(rawDecision.tile, 0, grid.terrain.length - 1, 'past target') : tileField(rawDecision.tile, 'decision tile'),
+    score: integer(rawDecision.score, 0, 2048, 'score'), tile: edited || (sailing && rawDecision.reason==='sailing') ? integer(rawDecision.tile, 0, grid.terrain.length - 1, 'past target') : tileField(rawDecision.tile, 'decision tile'),
     resource: rawDecision.resource === null ? null : tag(rawDecision.resource, resources, 'resource'),
     outcome: tag(rawDecision.outcome, outcomes, 'outcome'), tick: integer(rawDecision.tick, 1, tick, 'decision tick'),
     ...(targeting.has(action) ? { target: integer(rawDecision.target, 1, MAX_PERSON_ID, 'target') } : {}) };
@@ -260,7 +263,7 @@ function loadAgent(value: unknown, i: number, grid: Grid, tick: number, count: n
   if ((death && ((death.tick <= born && death.cause !== 'judgment') || food > 0 || water > 0 || wood > 0 || partners.length > 0 || grudge !== null || plan !== null)) ||
     (tick === born ? Boolean(decision) : decision?.tick !== (death?.tick ?? tick))) throw new Error('Inconsistent agent status');
   const social = legacySeed === undefined ? loadSocial(obj.social, id, count, born, death?.tick ?? tick) : personality(legacySeed, id);
-  return { id, social, name: string(obj.name, 80, 'agent name'), tile: tileField(obj.tile, 'agent tile'), sex, religion,
+  return { id, social, name: string(obj.name, 80, 'agent name'), tile: sailing?integer(obj.tile,0,grid.terrain.length-1,'agent tile'):tileField(obj.tile, 'agent tile'), sex, religion,
     curiosity: integer(obj.curiosity, 0, 100, 'curiosity'), thrift: integer(obj.thrift, 0, 100, 'thrift'), temper, genius, openness,
     hunger: integer(obj.hunger, 0, MAX_DEBT, 'hunger'), thirst: integer(obj.thirst, 0, MAX_DEBT, 'thirst'),
     fatigue: integer(obj.fatigue, 0, MAX_DEBT, 'fatigue'), health, sick, severity, lastFight, grudge, food, water,
@@ -277,11 +280,12 @@ export async function decodeSave(text: string): Promise<State> {
   const prior = legacy || (versions.schema === 11 && versions.rules === 11);
   const upgrade = prior || (versions.schema === 12 && versions.rules === 12);
   const preVillage = upgrade || (versions.schema === 13 && versions.rules === 13);
-  const construction=versions.schema===PLANET_VERSIONS.schema;
+  const sailing=versions.schema===PLANET_VERSIONS.schema;
+  const construction=sailing || versions.schema===MASSIVE_V18.schema;
   const maritime=construction || versions.schema===MASSIVE_V17.schema;
   const regional=maritime || versions.schema===MASSIVE_V16.schema;
   const planet = regional || versions.schema === MASSIVE_V15.schema;
-  const expected = construction ? PLANET_VERSIONS : maritime ? MASSIVE_V17 : regional ? MASSIVE_V16 : planet ? MASSIVE_V15 : preVillage ? { ...VERSIONS, schema: versions.schema, rules: versions.rules } : VERSIONS;
+  const expected = sailing ? PLANET_VERSIONS : construction ? MASSIVE_V18 : maritime ? MASSIVE_V17 : regional ? MASSIVE_V16 : planet ? MASSIVE_V15 : preVillage ? { ...VERSIONS, schema: versions.schema, rules: versions.rules } : VERSIONS;
   for (const [key, v] of Object.entries(expected)) {
     if (versions[key] !== v) throw new Error(`Incompatible checkpoint ${key} version`);
   }
@@ -324,14 +328,14 @@ export async function decodeSave(text: string): Promise<State> {
   const nextEvent = integer(obj.nextEvent, 1, maxEvents, 'event sequence');
   const founderRandomState = integer(obj.founderRandomState, 1, 0xffffffff, 'random state');
   const grid = await loadGrid(obj.grid, config.size, edits > 0, regional);
-  if (!edits && divine.some(act => !grid.terrain[act.tile])) throw new Error('Invalid divine act');
+  if (!edits && divine.some(act => !grid.terrain[act.tile] && !(sailing && act.power==='god' && ['edit','person','world'].includes(act.command.type)))) throw new Error('Invalid divine act');
   // Merge by stable ID before validating links. Never allocate by an untrusted ID.
   const records = [...living, ...archive];
   for (const [i, record] of records.entries()) {
     if ((object(record, 'agent').death === null) !== (i < living.length)) throw new Error('Invalid archive membership');
   }
   records.sort((a, b) => Number(object(a, 'agent').id) - Number(object(b, 'agent').id));
-  const agents = records.map((agent, i) => loadAgent(agent, i, grid, tick, records.length, edits > 0, created.get(i + 1), legacy ? config.seed : undefined));
+  const agents = records.map((agent, i) => loadAgent(agent, i, grid, tick, records.length, edits > 0, created.get(i + 1), sailing, legacy ? config.seed : undefined));
   if (agents.length < FOUNDERS) throw new Error('Missing founders');
   const built = new Map<number, Shelter>();
   const shelters = array(obj.shelters, grid.terrain.length, 'shelters').map(value => {
@@ -457,6 +461,12 @@ export async function decodeSave(text: string): Promise<State> {
     const tile = event.tile === undefined ? undefined : integer(event.tile, 0, grid.terrain.length - 1, 'event tile');
     if (seq <= previous) throw new Error('Invalid chronicle order');
     previous = seq;
+    if(event.kind==='boarded' || event.kind==='departed' || event.kind==='landfall') {
+      if(!sailing || !agent || tile===undefined) throw new Error('Invalid voyage event');
+      string(event.name,80,'home port');
+      string(event.vessel,96,'boat name');
+      string(event.region,80,'destination name');
+    }
     if(['yard-started','dock-built','boat-launched'].includes(String(event.kind))) {
       if(!construction || !agent || tile===undefined) throw new Error('Invalid shipyard event');
       string(event.name,80,'home port');
@@ -479,6 +489,8 @@ export async function decodeSave(text: string): Promise<State> {
   const state: State = { config, tick, nextEvent, founderRandomState, grid, agents, ledger, shelters, businesses, tech, religions, governments, tallies, divine, signs, chronicle };
   if(maritime) state.boatbuildingAfter=integer(obj.boatbuildingAfter,0,tick,'boatbuilding start');
   if(construction) state.shipyardsAfter=integer(obj.shipyardsAfter,state.boatbuildingAfter!,tick,'shipyard start');
+  if(sailing) state.sailingAfter=integer(obj.sailingAfter,state.shipyardsAfter!,tick,'sailing start');
+  const aboard=new Set<number>();
   const reserved=new Set<number>();
   if (!preVillage && obj.villages !== undefined) {
     const used = new Set<number>(), names = new Set<string>();
@@ -543,7 +555,45 @@ export async function decodeSave(text: string): Promise<State> {
               ship.capacity!==PASSENGERS || ship.name!==vesselName(center,name)) throw new Error('Invalid launched boat');
             vessel={name:ship.name,owner:center,capacity:PASSENGERS,builder,launched:lastWork};
           }
-          yard={shore,berth,used,lastWork,...(vessel?{vessel}:{})};
+          let voyage:Voyage|undefined;
+          if(y.voyage!==undefined) {
+            if(!sailing || !vessel) throw new Error('Voyage without a boat');
+            const trip=object(y.voyage,'voyage');
+            const phase=tag(trip.phase,['boarding','sailing','landing','arrived'] as const,'voyage phase');
+            const origin=integer(trip.origin,0,n-1,'departure shore'), start=integer(trip.start,0,n-1,'departure berth');
+            const destination=land(trip.destination),region=string(trip.region,80,'destination');
+            const since=integer(trip.since,Math.max(vessel.launched,state.sailingAfter!),tick,'voyage date');
+            const tile=integer(trip.tile,0,n-1,'boat position');
+            const course=trip.course;
+            if(typeof course!=='string' || course.length>n || /[^NWES]/.test(course) ||
+              tileDistance(origin,start,config.size)!==1 || (phase==='boarding' && !grid.terrain[origin])) throw new Error('Invalid sailing route');
+            const step=integer(trip.step,0,course.length,'distance sailed');
+            let pos=start;
+            for(let index=0;index<=course.length;index++) {
+              if((index===step && tile!==pos) || (index>=step && grid.terrain[pos])) throw new Error('Invalid vessel location');
+              if(index===course.length) break;
+              const next=sailStep(pos,course[index],config.size);
+              if(next<0 || next>=n || tileDistance(pos,next,config.size)!==1) throw new Error('Invalid sailing route');
+              pos=next;
+            }
+            const roster=(raw:unknown)=>array(raw,PASSENGERS,'crew').map(id=>integer(id,1,agents.length,'sailor'));
+            const crew=roster(trip.crew),landed=roster(trip.landed);
+            const all=[...crew,...landed];
+            if(tileDistance(pos,destination,config.size)!==1 || all.length>PASSENGERS || new Set(all).size!==all.length ||
+              (phase==='boarding' && step!==0) || (phase!=='boarding' && !all.length) ||
+              (phase!=='landing' && phase!=='arrived' && landed.length) ||
+              ((phase==='arrived' || phase==='landing') && step!==course.length) ||
+              (phase==='arrived' && crew.length) || ((phase==='sailing'||phase==='landing') && !crew.length))
+              throw new Error('Invalid voyage progress');
+            for(const id of crew) {
+              const a=agents[id-1];
+              if(aboard.has(id) || a.death || a.tile!==tile || a.decision?.reason!=='sailing' || a.decision.tile!==tile)
+                throw new Error('Invalid passenger');
+              aboard.add(id);
+            }
+            voyage={phase,origin,start,destination,region,since,tile,course,step,crew,landed};
+          }
+          yard={shore,berth,used,lastWork,...(vessel?{vessel}:{}),...(voyage?{voyage}:{})};
         }
         boat={studies,learned,inventor,timber,...(yard?{yard}:{})};
       }
@@ -551,6 +601,7 @@ export async function decodeSave(text: string): Promise<State> {
     });
     if (state.villages.reduce((n,v)=>n+v.harvested,0)>ledger.regrown.food) throw new Error('Invalid total crop yield');
   }
+  if(sailing && agents.some(a=>!grid.terrain[a.tile] && !aboard.has(a.id))) throw new Error('Person at sea without a boat');
   const timber=state.villages?.reduce((sum,v)=>sum+(v.boat?.timber??0)+(v.boat?.yard?.used??0),0)??0;
   if (woodStock+timber !== grid.terrain.reduce((sum, terrain) => sum + woodCapacity(terrain), 0) + ledger.woodRegrown) throw new Error('Imbalanced wood ledger');
   if (!prior && obj.god !== undefined) {
@@ -576,6 +627,7 @@ export async function decodeSave(text: string): Promise<State> {
     const old = { ...payload, config: oldConfig, agents: payload.agents.map(previous), archive: payload.archive.map(previous) };
     if (await digestOf([expected, old]) !== envelope.digest) throw new Error('Checkpoint digest mismatch');
   } else if (await digestOf([expected, canonicalPayload(state)]) !== envelope.digest) throw new Error('Checkpoint digest mismatch');
+  if(regional && !sailing) state.sailingAfter=tick;
   if(regional && !construction) state.shipyardsAfter=tick;
   if(regional && !maritime) state.boatbuildingAfter=tick;
   if (upgrade) upgradeNames(state);

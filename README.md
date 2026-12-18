@@ -2,15 +2,25 @@
 
 Civilization Zero starts with 100 autonomous people on four continents. You can watch families and villages grow, follow a named person or take control of the landscape. Food and water are finite. The simulation accounts for every unit gained, transferred, consumed, stolen or lost.
 
+## Phase 6A.3C · Maritime travel and exploration
+
+Open **Atlas → Sea voyages** to follow a boat, or choose a settlement in **Villages** and press **Follow boat**. Play at 1× to see people walk to the dock, board one at a time and take their seats. Switch to 3× or 8× for the crossing. The world map and minimap show the route. The village card lists the passengers, destination and remaining travel time.
+
+Twelve hours after launch, a boat automatically looks for a route to a different continent or island. Only healthy adults within six connected land steps of the shore can join. Each vessel can carry up to four people. It sails up to five water tiles per hour and unloads one person per hour onto adjacent land. A crew of two or more can spend its first three days gathering local wood and building a shelter at the landing site. The boat stays at its new shore.
+
+In God mode, choose a destination and press **Set course** before the first automatic expedition or after everyone has disembarked. Press Play to gather a crew. To join personally, possess a healthy adult at the departure shore and select **Board boat** during boarding. The crew follows its charted route. Land actions resume after landing. Terrain editing protects the occupied boat, remaining course and landing site. At sea, passengers use carried provisions every 48 hours when available. Land survival and illness updates pause during transit.
+
+Massive saves use version 19. Boats in version 18 saves begin preparing their first crossing after import. Earlier history still replays under its original rules.
+
 ## Phase 6A.3B · Shipyards and boat construction
 
 Open **Villages**, select a settlement marked **Shipyard** or **Moored**, then choose **Visit shipyard**. You can also tap the boat or dock on the map. The village card shows construction progress, the boat's name and, after launch, its home port, capacity, launch day and shipbuilder.
 
-Once a hamlet has discovered boatbuilding and gathered eight logs, it reserves a shoreline and the adjacent water tile. Healthy adults walk to the land end of the dock. They can work one shift every three hours from 06:00 through 17:00. Three logs build the pier. Five more go into the keel, ribs, hull, benches and rigging. The final shift launches the boat. Each village owns one four-seat boat, which stays moored until maritime travel is available.
+Once a hamlet has discovered boatbuilding and gathered eight logs, it reserves a shoreline and the adjacent water tile. Healthy adults walk to the land end of the dock. They can work one shift every three hours from 06:00 through 17:00. Three logs build the pier. Five more go into the keel, ribs, hull, benches and rigging. The final shift launches the boat. Each village owns one four-seat boat.
 
 To help, possess a healthy adult on the land end of the pier and choose **Work at shipyard** or **Launch boat**. Each order advances the world one hour. Terrain brushes protect the pier's land and water tiles. Cutting the land route to the founding house pauses construction until a route of six steps or fewer is restored.
 
-New Massive worlds use save version 18. Version 17 saves retain their timber and start construction after import. Version 16 saves start studying after import. Both keep their earlier history during replay. Earlier maps without regional ecosystems keep their existing rules.
+Version 17 saves retain their timber and start construction after import. Version 16 saves start studying after import. Both keep their earlier history during replay. Earlier maps without regional ecosystems keep their existing rules.
 
 ## Phase 6A.3A · Boatbuilding discovery
 
@@ -40,7 +50,7 @@ The game opens paused on Day 1 in Eldermere. **Worlds → New Massive world** re
 
 - **Atlas** lists the populations of five continents and twelve islands. Choose a region or a gold camp marker to zoom in. **World view** or **0** returns to the whole map.
 - Avelor, Thalara, Koru and Serevan each start with 25 people. Meridia and the twelve islands start empty. Choose **Create** to start a new community on any patch of dry land.
-- Residents can only move across connected land. **Walk to**, direct steps and **Teleport** all respect the coastline. Diagonal contact does not count as a bridge. Painting a continuous strip of land opens a route. Cutting a channel closes it. Learning boatbuilding alone does not open a sea route.
+- Residents on foot can only move across connected land. **Walk to**, direct steps and **Teleport** all respect the coastline. Diagonal contact does not count as a bridge. Painting a continuous strip of land opens a route. Cutting a channel closes it. Learning boatbuilding alone does not open a sea route.
 - Massive saves compress the map. The game keeps three same-hour interventions for undo and the three most recent history checkpoints, spaced 200 hours apart.
 
 ## Phase 5D · Camera and animation polish
@@ -87,7 +97,7 @@ Select **Lineage** to compare cohorts. Under **Follow a person**, select a gener
 
 Choose **Towns** for claimed land, tap unoccupied land to zoom and inspect local stocks, and use the **Fit world** crosshair to return to the map. The Weather button toggles decorative clouds, rain and snow. Seasonal terrain, elevation, paths and settlement claims come from the engine. Cosmetic weather never changes resources. The **Rain** intervention still affects real water stocks.
 
-This build reads checkpoints from versions 10 through 18. The first Massive maps use version 15. Older worlds retain their original simulation history and begin growing settlements after the saved hour. Use a version 9 release for version 9 saves. The archive grows with population history and portable saves are limited to 16 MiB. Survival over many generations depends on local conditions.
+This build reads checkpoints from versions 10 through 19. The first Massive maps use version 15. Older worlds retain their original simulation history and begin growing settlements after the saved hour. Use a version 9 release for version 9 saves. The archive grows with population history and portable saves are limited to 16 MiB. Survival over many generations depends on local conditions.
 
 ## Run it
 
@@ -120,7 +130,7 @@ npm run dev
 
 Run `npm run stress` with Node 22.18 or newer. It starts three seed-42 worlds with 100, 512 and 1,024 people. Extra people spawn in the founding camps to exercise crowded areas. The largest scenario overrides the population limit only in its test world. Standard games still start at 100 and cap at 512.
 
-For each world, the benchmark advances 800 hours with one live update per hour. It checks the final state against the version 18 reference fingerprints, validates a save and reload, checks the three retained rewind points, then replays the last 200 hours and checks the state again. A mismatch fails the run. Review the reference digests when deliberately changing game rules.
+For each world, the benchmark advances 800 hours with one live update per hour. It checks the final state against the version 19 reference fingerprints, validates a save and reload, checks the three retained rewind points, then replays the last 200 hours and checks the state again. A mismatch fails the run. Review the reference digests when deliberately changing game rules.
 
 - `npm run stress -- 512 --profile` runs one population and includes the busiest functions by CPU sample count.
 - Each JSON record gives the median, 95th percentile and maximum time in milliseconds for ordinary steps and display preparation. Checkpoint steps are reported separately in chronological order. Patch sizes count only changed grid bytes.

@@ -95,6 +95,10 @@ export class WorldAtlas {
     get('atlas-living').textContent=world.summary.living+' alive';
   }
 
+  destinations(origin:number) {
+    const geo=this.#geo;
+    return geo?[...geo.byId.values()].filter(r=>r.id!==geo.ids[origin]):[];
+  }
   #destination(r:Region) {return this.#residents.get(r.id)?.[0]??r.tile;}
   name(tile:number) {
     if(!this.#geo) return;

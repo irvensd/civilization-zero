@@ -129,6 +129,9 @@ export function godTools(host: Host) {
     button('revive').hidden = !person?.death;
     get('gifts').hidden = !person || !!person.death;
     get('orders').hidden = !possessing;
+    const trip=world?.villages.find(v=>v.boat?.yard?.voyage?.origin===person?.tile)?.boat?.yard?.voyage;
+    button('board').hidden=!trip || trip.phase!=='boarding' || trip.crew.length>=4;
+    get('orders').hidden=!possessing || person?.decision?.reason==='sailing';
     const zone = person && world?.biome?.[person.tile];
     const boat=world?.villages.find(v=>v.center===person?.tile)?.boat;
     button('deliver').hidden=!boat?.learned || !!boat.yard || boat.timber>=TIMBER_COST;

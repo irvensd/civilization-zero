@@ -103,7 +103,7 @@ const pairArea = (state: State, site: Shelter) => {
 export function visitFamilies(state: State, live: Agent[], tick: number, emit: (fact: EventFact) => void): void {
   if (tick % HOURS_PER_DAY || !state.shelters.length) return;
   const people = bucket(live);
-  let available = state.config.populationLimit - live.reduce((n, a) => n + Number(!a.death), 0);
+  let available = state.config.populationLimit - state.agents.reduce((n, a) => n + Number(!a.death), 0);
   const assigned = new Map<number, number>();
   for (const person of live) {
     if (person.death || person.home === null) continue;

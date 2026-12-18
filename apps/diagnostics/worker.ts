@@ -88,6 +88,7 @@ self.onmessage = async (message: MessageEvent<Request>) => {
       if (action.type === 'order') {
         const a = sim.inspect(action.id)!;
         if (a.death) feedback = a.name + ' died. Choose Revive to bring them back.';
+        else if(action.action==='board') feedback=a.decision?.reason==='sailing'?'Aboard. Press Play to sail.':'No seat available.';
         else if(action.action==='shipyard') feedback=a.decision?.outcome==='applied'?
           (events.some(e=>e.kind==='boat-launched' && e.agent===a.id)?'Boat launched and moored.':'Shipyard work completed. Next shift in three hours.'):
           'Bring a healthy adult to a connected dock during daylight, three hours after the last shift.';

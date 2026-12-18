@@ -1,3 +1,4 @@
+import { SAIL_SPEED } from '../../packages/sim-core/voyages.ts';
 import { DOCK_COST, neighborhood, STUDY_DAYS, TIMBER_COST, vesselName, YARD_STAGES } from '../../packages/sim-core/boatbuilding.ts';
 import { PROJECT_COST, ecosystems } from '../../packages/sim-core/ecosystems.ts';
 import { CROP_STAGES, stage } from '../../packages/sim-core/villages.ts';
@@ -5,9 +6,11 @@ import { tileDistance } from '../../packages/sim-core/spatial.ts';
 import type { Snapshot } from './protocol.ts';
 import { villageAt } from './settlements.ts';
 
+const phases={boarding:'Boarding',sailing:'At sea',landing:'Landing',arrived:'Arrived'};
 const nearby=(world:Snapshot,tile:number)=>world.people.filter(p=>!p.death && tileDistance(tile,p.tile,world.size)<=7).length;
 
-export function villagePanel(visit:(tile:number)=>void) {
+export function villagePanel(visit:(tile:number)=>void,watch:(center:number)=>void,
+  destinations:(origin:number)=>{tile:number;name:string;continent:boolean}[],sail:(center:number,target:number)=>void) {
   let terrain:Uint8Array|undefined;
   const el=(id:string)=>document.getElementById(id)!;
   const list=el('village-list') as HTMLSelectElement;
@@ -30,9 +33,17 @@ export function villagePanel(visit:(tile:number)=>void) {
   return {update(world:Snapshot,place:number|null) {
     if(world.terrain) terrain=world.terrain;
     const known=world.villages.filter(v=>v.boat?.learned).length;
-    const moored=world.villages.filter(v=>v.boat?.yard?.vessel).length;
+    const active=world.villages.filter(v=>v.boat?.yard?.voyage && v.boat.yard.voyage.phase!=='arrived');
+    const fleet=world.villages.filter(v=>v.boat?.yard?.vessel);
+    const boats=fleet.length;
+    const latest=active[0]??fleet.find(v=>!v.boat?.yard?.voyage)??fleet.at(-1);
+    el('watch-latest').hidden=!latest;
+    if(latest) {
+      el('watch-latest').textContent='Follow '+latest.boat!.yard!.vessel!.name;
+      el('watch-latest').onclick=()=>watch(latest.center);
+    }
     el('sea-status').textContent=known ? known+(known===1?' settlement knows':' settlements know')+
-      ' boatbuilding. '+moored+(moored===1?' boat':' boats')+' moored. Visit a shipyard in Villages.' :
+      ' boatbuilding. '+active.length+' underway · '+boats+' built. Follow boats in Villages.' :
       world.biome?'Coastal hamlets can study boatbuilding. Crossing the ocean requires boats.':'People stay on connected land. Crossing the ocean requires boats.';
     const all=[...world.villages].sort((a,b)=>b.houses.length-a.houses.length);
     const v=(place!==null && villageAt(world,place)) || all.find(x=>String(x.center)===list.value) || all[0];
@@ -40,9 +51,9 @@ export function villagePanel(visit:(tile:number)=>void) {
     el('early-village').hidden=!!v;
     el('village-detail').hidden=!v;
     if(v) {
-      const key=all.map(a=>[a.center,a.name,a.houses.length,!!a.boat?.learned,!!a.boat?.yard,!!a.boat?.yard?.vessel].join('/')).join('|');
+      const key=all.map(a=>[a.center,a.name,a.houses.length,!!a.boat?.learned,!!a.boat?.yard,!!a.boat?.yard?.vessel,a.boat?.yard?.voyage?.phase].join('/')).join('|');
       if(key!==list.dataset.key) {
-        list.replaceChildren(...all.map(a=>new Option(a.name+'  ·  '+stage(a.houses.length)+(a.boat?.yard?.vessel?' · Moored':a.boat?.yard?' · Shipyard':a.boat?.learned?' · Boatbuilding':''),String(a.center))));
+        list.replaceChildren(...all.map(a=>new Option(a.name+'  ·  '+stage(a.houses.length)+(a.boat?.yard?.voyage?' · '+phases[a.boat.yard.voyage.phase]:a.boat?.yard?.vessel?' · Moored':a.boat?.yard?' · Shipyard':a.boat?.learned?' · Boatbuilding':''),String(a.center))));
         list.dataset.key=key;
       }
       list.value=String(v.center);
@@ -75,9 +86,41 @@ export function villagePanel(visit:(tile:number)=>void) {
             cut?'Restore a land route within six steps of the founding house.':
             YARD_STAGES[yard.used]+(night?' · Work resumes at dawn.':' · An adult can work on shore every three hours.');
           el('ship-name').textContent=ship?.name??vesselName(v.center,v.name);
-          el('ship-record').textContent=ship?v.name+' · '+ship.capacity+' seats · Sea travel locked':
+          el('ship-record').textContent=ship?v.name+' · '+ship.capacity+' seats · Preparing for exploration':
             'Dock '+Math.min(yard.used,DOCK_COST)+'/'+DOCK_COST+' · Boat '+Math.max(0,yard.used-DOCK_COST)+'/'+(TIMBER_COST-DOCK_COST)+' · '+boat.timber+' logs left';
           el('visit-yard').onclick=()=>visit(yard.berth);
+          const trip=yard.voyage;
+          el('watch-boat').hidden=!ship;
+          el('watch-boat').onclick=()=>watch(v.center);
+          el('passengers').hidden=!trip;
+          const orders=el('voyage-orders');
+          orders.hidden=!ship || !!(trip && trip.phase!=='arrived') || world.viewing!==null || (el('mode') as HTMLSelectElement).value!=='god';
+          if(!orders.hidden) {
+            const target=el('sea-target') as HTMLSelectElement;
+            const choices=destinations(trip?.destination??yard.shore);
+            const key=choices.map(r=>r.name+r.tile).join('|');
+            if(target.dataset.key!==key) {
+              target.replaceChildren(...choices.map(r=>new Option(r.name+(r.continent?'':' · Island'),String(r.tile))));
+              target.dataset.key=key;
+            }
+            (el('set-course') as HTMLButtonElement).disabled=!choices.length;
+            el('set-course').onclick=()=>sail(v.center,Number(target.value));
+          }
+          if(trip && ship) {
+            el('boat-stage').textContent=phases[trip.phase];
+            el('boat-task').textContent=trip.phase==='boarding'?'Seats filled':'Water tiles sailed';
+            progress.max=trip.phase==='boarding'?ship.capacity:Math.max(1,trip.course.length);
+            progress.value=trip.phase==='boarding'?trip.crew.length:trip.step;
+            el('boat-amount').textContent=progress.value+' / '+(trip.phase==='boarding'?ship.capacity:trip.course.length);
+            const outpost=trip.phase==='arrived' && world.villages.find(x=>x.houses.includes(trip.destination));
+            el('boat-hint').textContent=outpost?'Explorers reached '+trip.region+'. Their landing site belongs to '+outpost.name+'.':trip.phase==='boarding'?'Healthy adults walk to the shore and board one at a time.':
+              trip.phase==='sailing'?'Bound for '+trip.region+' · About '+Math.ceil((trip.course.length-trip.step)/SAIL_SPEED)+' hours to shore.':
+              trip.phase==='landing'?'Disembarking on '+trip.region+'.':'Explorers landed on '+trip.region+'. The boat is moored there.';
+            el('ship-record').textContent=v.name+' · '+trip.region+' · '+trip.crew.length+' aboard';
+            const names=(ids:number[])=>ids.map(id=>world.people[id-1].name).join(', ');
+            el('passengers').textContent=[trip.crew.length?'Aboard · '+names(trip.crew):'',
+              trip.landed.length?'Ashore · '+names(trip.landed):''].filter(Boolean).join(' · ') || 'Waiting for a crew';
+          }
         } else {
           progress.max=learned?TIMBER_COST:STUDY_DAYS;
           progress.value=learned?boat.timber:boat?.studies??0;

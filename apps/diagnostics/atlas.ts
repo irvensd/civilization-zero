@@ -1,3 +1,4 @@
+import { drawCourse, fleet } from './fleet.ts';
 import { ecosystems } from '../../packages/sim-core/ecosystems.ts';
 import { accents, wildlife } from './nature.ts';
 import { MASSIVE } from '../../packages/sim-core/model.ts';
@@ -67,7 +68,12 @@ export class Atlas {
   #pinchScale?:number;
   get detached() {return this.#center!==null;}
   get scale() {return this.camera.view?.scale??1;}
-  get tracking() {return this.showingPeople && !this.detached && this.crowd.moving(this.#subject);}
+  watchPort:number|null=null;
+  get watched() {return this.watchPort===null?undefined:this.#world?.villages?.find(v=>v.center===this.watchPort)?.boat?.yard;}
+  get tracking() {
+    const trip=this.watched?.voyage;
+    return this.showingPeople && !this.detached && (this.crowd.moving(this.#subject) || (!!trip && this.crowd.sailing(trip)));
+  }
   #subject:number|null=null;
   anchor(point:Point,x:number,y:number,zoom:Zoom,scale?:number) {
     const box=this.canvas.getBoundingClientRect();
@@ -159,7 +165,8 @@ export class Atlas {
     if (!this.#visible) return;
     const ctx = canvas.getContext('2d')!;
     const focus=this.#subject;
-    const tile=focus?this.#world?.people[focus-1]?.tile:undefined;
+    const trip=this.watched?.voyage;
+    const tile=focus?this.#world?.people[focus-1]?.tile:trip?.tile;
     const view=[this.#left,this.#top,this.#visible,this.canvas.width,this.canvas.height,canvas.width,canvas.height,tile].join(',');
     if(!this.#miniDirty && this.#miniView===view) return;
     this.#miniView=view;
@@ -179,6 +186,7 @@ export class Atlas {
     ctx.rect(0,0,canvas.width,canvas.height);
     ctx.fillStyle = '#03132569';
     ctx.fill('evenodd');
+    if(trip) drawCourse(ctx,trip,this.#size,t=>[(t%this.#size+.5)*k,(Math.floor(t/this.#size)+.5)*k],.85);
     if(tile!==undefined) {
       ctx.beginPath();ctx.arc((tile%this.#size+.5)*k,(Math.floor(tile/this.#size)+.5)*k,5,0,2*Math.PI);
       ctx.fillStyle='#ffc758';ctx.fill();ctx.strokeStyle='#472605';ctx.lineWidth=2;ctx.stroke();
@@ -187,7 +195,8 @@ export class Atlas {
 
   draw(world: Snapshot, layer: Layer, following: number | null, place: number | null, trails: ReadonlyMap<number, number[]> = new Map(), zoom: Zoom = 'close') {
     const size = world.size;
-    const focusTile = following ? world.people[following-1]?.tile : place;
+    const watch=this.watchPort===null?undefined:world.villages?.find(v=>v.center===this.watchPort)?.boat?.yard;
+    const focusTile = following ? world.people[following-1]?.tile : watch?.voyage?.tile??watch?.berth??place;
     const center = this.#center;
     const location = center ? Math.min(size-1,Math.floor(center[0])) + Math.floor(center[1])*size : focusTile;
     const zone = zoom==='whole' || location==null ? 0 : world.biome?.[location]??0;
@@ -222,7 +231,7 @@ export class Atlas {
       this.#built=builtLand(world);
     }
     const subject = following === null ? undefined : world.people[following - 1];
-    const focus = subject?.tile ?? place;
+    const focus = focusTile;
     const box = this.canvas.getBoundingClientRect();
     if (!box.width || !box.height) return;
     const ratio = Math.min(2,Math.max(1.35,devicePixelRatio));
@@ -244,6 +253,7 @@ export class Atlas {
     const anchor=whole || this.detached ? null : focus;
     const [cx,cy] = subject && anchor!==null && layer==='people'
       ? this.crowd.position(subject,t=>[t%size+.5, Math.floor(t/size)+.5])
+      : anchor!==null && watch?.voyage ? this.crowd.shipPoint(watch.voyage,t=>[t%size+.5,Math.floor(t/size)+.5])
       : anchor!==null ? [anchor%size+.5,Math.floor(anchor/size)+.5]
       : !whole && this.#center ? this.#center : [(left+right)/2,(top+bottom)/2];
     const pad=whole ? topPad-bottomPad : anchor===null ? 0 : Math.min(0,topPad-bottomPad);
@@ -450,7 +460,14 @@ export class Atlas {
       }
       ctx.restore();
     }
+    if(natural && !show) {
+      for(const v of world.villages??[]) {
+        const trip=v.boat?.yard?.voyage;
+        if(trip && (watch?.voyage===trip || (!watch && trip.phase!=='arrived'))) drawCourse(ctx,trip,size,at,ratio);
+      }
+    }
     this.planet.draw(ctx,at,unit,ratio,layer==='people' && !this.scenic);
+    if(!show && natural) fleet(ctx,world,at,unit,ratio,this.crowd,0,false);
     const labels = this.#labels;
     labels.length=0;
     const settlements=(world.villages??[]).map(v=>({tile:v.center,name:v.name,law:''}));
@@ -500,6 +517,7 @@ export class Atlas {
         const clock=this.reduced || world.viewing!==null ? 0 : time/1000;
         if(show && this.effects) smoke(paint,clock);
         if(animateWeather) atmosphere(paint,clock,env,ratio,unit,water,rainCenters,natural);
+        if(show) fleet(paint,world,at,unit,ratio,this.crowd,clock,!this.scenic);
         this.moments.draw(paint,time,at,unit,ratio);
         if(!show && !animateWeather && !this.moments.active) {this.#paint=undefined;figures.hidden=true;}
         if(show) this.crowd.paint(paint,world,at,unit,ratio,following,clock,this.names,this.scenic);
@@ -523,7 +541,8 @@ export class Atlas {
     const town = world.governments[world.claims[tile] - 1];
     const v=villageAt(world,tile);
     const yard=v?.boat?.yard;
-    if(yard && tile===yard.berth) return yard.vessel ? yard.vessel.name+' · Moored · '+yard.vessel.capacity+' seats' : v!.name+' · Shipyard';
+    if(yard?.voyage?.tile===tile) return yard.vessel!.name+' · '+yard.voyage.crew.length+' aboard · '+yard.voyage.region;
+    if(yard && tile===yard.berth) return yard.vessel && !yard.voyage ? yard.vessel.name+' · Moored · '+yard.vessel.capacity+' seats' : v!.name+' · Shipyard';
     const farm=v?.farms.find(f=>f.tile===tile);
     const site=world.shelters.find(s=>s.tile===tile);
     const detail=farm ? 'Field · '+CROP_STAGES[farm.growth] : site ? site.completed===null ?

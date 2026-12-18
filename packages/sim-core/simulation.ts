@@ -1,3 +1,4 @@
+import { voyages, invalidateCharts, landingJobs } from './voyages.ts';
 import { boatJobs, deliverTimber, workAtYard } from './boatbuilding.ts';
 import { captureGrid, setTile, beginEdit, stocks, startStream, drain } from './changes.ts';
 import { ZONE, dormant, ecosystems, recovery } from './ecosystems.ts';
@@ -203,7 +204,12 @@ export class Simulation {
       if (state.god?.controlled !== cmd.id) throw new Error('Possess this person first.');
       const a = state.agents[cmd.id - 1];
       const choice = directIntent(a, state.config.size, cmd.action);
-      if (!state.grid.terrain[choice.tile]) throw new Error(state.config.size===MASSIVE?'Open water. Sea travel is still locked.':'Open water. Teleport to land across the sea.');
+      if(!state.grid.terrain[a.tile]) throw new Error('Aboard ship. Press Play to sail or wait for landfall.');
+      if(cmd.action==='board' && (a.sick || ageAt(a,state.tick+1)<ADULT_AGE || !state.villages?.some(v=>{
+        const trip=v.boat?.yard?.voyage;
+        return trip?.phase==='boarding' && trip.origin===a.tile && trip.crew.length<v.boat!.yard!.vessel!.capacity;
+      }))) throw new Error('Board with a healthy adult at a departure shore with an open seat.');
+      if (!state.grid.terrain[choice.tile]) throw new Error(state.config.size===MASSIVE?'Open water. Board a boat from shore.':'Open water. Teleport to land across the sea.');
       state.divine.push({ tick: state.tick, tile: a.tile, power: 'god', command: cmd });
       try { return this.#applyTick(cmd.action); }
       catch (error) { this.#failed = true; throw error; }
@@ -211,6 +217,7 @@ export class Simulation {
     if (cmd.type === 'smite') {
       const agent = state.agents[cmd.id-1];
       if (!agent || agent.death) throw new Error('Choose a living person.');
+      if(!state.grid.terrain[agent.tile]) throw new Error('Wait until the boat lands.');
       if (state.god?.protection || state.god?.immortal.includes(agent.id)) throw new Error('Lift immortality before passing judgment.');
       const { tick } = state;
       const events: WorldEvent[] = [];
@@ -422,7 +429,7 @@ export class Simulation {
       events.push({ ...fact, tick, seq: state.nextEvent++ });
       experience(state, fact, tick);
     };
-    const viability = this.#living;
+    const viability = voyages(state,this.#living,tick,emit,order==='board'?state.god?.controlled??undefined:undefined);
     const beforeBirths = agents.length;
     let died = false;
     for (const agent of viability) if (agent.plan !== null && agent.plan.until <= tick) agent.plan = null;
@@ -473,6 +480,7 @@ export class Simulation {
     const starters = tick > activeAfter(state) ? new Set(state.shelters.map(s=>s.builders[0])) : null;
     const plots = new Set(state.villages?.flatMap(v=>v.farms.map(f=>f.tile)));
     const villageJobs = villageWork(state, this.#sites, tick);
+    landingJobs(state,viability,tick,villageJobs);
     projectJobs(state, viability, tick, villageJobs);
     boatJobs(state,viability,tick,villageJobs,emit,
       order==='shipyard' && state.god?.controlled ? agents[state.god.controlled-1].tile : undefined);
@@ -624,7 +632,7 @@ export class Simulation {
     discoverTechnologies(state, viability, this.#sites, tick, emit);
     spreadFaiths(state, viability, this.#sites, tick, emit);
     growVillages(state,viability,tick,emit,this.#recharge.food);
-    if (died) this.#living = viability.filter(a => !a.death);
+    if (died) this.#living = this.#living.filter(a => !a.death);
     for (let i = beforeBirths; i < agents.length; i++) this.#living.push(agents[i]);
     state.tick = tick;
     this.#record(events);
@@ -643,6 +651,8 @@ export class Simulation {
     else delete sim.#state.boatbuildingAfter;
     if(target.shipyardsAfter!==undefined) sim.#state.shipyardsAfter=target.shipyardsAfter;
     else delete sim.#state.shipyardsAfter;
+    if(target.sailingAfter!==undefined) sim.#state.sailingAfter=target.sailingAfter;
+    else delete sim.#state.sailingAfter;
     sim.#replayUntil(target, until);
     return sim;
   }
@@ -722,6 +732,7 @@ export class Simulation {
     this.#living = state.agents.filter(a => !a.death);
     this.#sites.clear();
     for (const site of state.shelters) this.#sites.set(site.tile, site);
+    invalidateCharts(state.grid.terrain);
     if (revert) revert(tile=>this.#indexTile(tile));
     else this.#rebuildIndexes();
   }

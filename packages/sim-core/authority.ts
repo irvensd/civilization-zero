@@ -1,3 +1,4 @@
+import { commission, invalidateCharts, sailStep } from './voyages.ts';
 import { setTile } from './changes.ts';
 import { nearestZone } from './ecosystems.ts';
 import { landIndex } from './geography.ts';
@@ -10,7 +11,7 @@ import { personality } from './personality.ts';
 import { mix32 } from './random.ts';
 
 export const BRUSHES = ['plains', 'forest', 'highland', 'coast', 'ocean', 'spring', 'orchard', 'herd'] as const;
-export const ORDERS = ['north', 'south', 'east', 'west', 'eat', 'drink', 'forage', 'fetch', 'chop', 'deliver', 'shipyard', 'extract', 'build', 'rest', 'wait'] as const;
+export const ORDERS = ['north', 'south', 'east', 'west', 'eat', 'drink', 'forage', 'fetch', 'chop', 'deliver', 'shipyard', 'board', 'extract', 'build', 'rest', 'wait'] as const;
 export const TRAITS = ['curiosity', 'genius', 'thrift', 'temper', 'openness', 'ambition', 'loyalty', 'generosity', 'forgiveness'] as const;
 const PERSONAL = ['possess', 'release', 'heal', 'supply', 'immortal', 'revive'] as const;
 const GLOBAL = ['heal', 'supply', 'knowledge', 'protection', 'needs'] as const;
@@ -18,6 +19,7 @@ export type Trait = typeof TRAITS[number];
 export type Brush = typeof BRUSHES[number];
 export type Order = typeof ORDERS[number];
 export type GodCommand =
+  | { type:'voyage'; tile:number; destination:number }
   | { type:'farm'; tile:number }
   | { type: 'paint'; brush: Brush; radius: number; tiles: number[] }
   | { type: 'sign'; power: Divine; tile: number }
@@ -39,6 +41,7 @@ function enumValue<T extends string>(value: unknown, allowed: readonly T[]): T {
 export function readCommand(raw: unknown, size: number, people: number): GodCommand {
   const c = object(raw, 'intervention'), type = c.type;
   const tile = (t: unknown) => integer(t, 0, size * size - 1, 'map tile');
+  if (type==='voyage') return {type,tile:tile(c.tile),destination:tile(c.destination)};
   if (type === 'farm') return {type,tile:tile(c.tile)};
   if (type === 'paint') {
     if (!Array.isArray(c.tiles) || !c.tiles.length || c.tiles.length > size * size) throw new Error('Invalid brush stroke.');
@@ -80,7 +83,19 @@ function paint(state: State, cmd: Extract<GodCommand, {type: 'paint'}>): string 
   const berths = new Set<number>();
   for(const v of state.villages??[]) {
     const yard=v.boat?.yard;
-    if(yard) {protectedTiles.add(yard.shore);berths.add(yard.berth);}
+    if(!yard) continue;
+    protectedTiles.add(yard.shore);berths.add(yard.berth);
+    const trip=yard.voyage;
+    if(trip) {
+      protectedTiles.add(trip.destination);
+      if(trip.phase==='boarding') protectedTiles.add(trip.origin);
+      let pos=trip.tile;
+      berths.add(pos);
+      for(let i=trip.step;i<trip.course.length;i++) {
+        pos=sailStep(pos,trip.course[i],size);
+        berths.add(pos);
+      }
+    }
   }
   const changed = new Set<number>();
   let skipped = 0;
@@ -122,8 +137,8 @@ function paint(state: State, cmd: Extract<GodCommand, {type: 'paint'}>): string 
     }
     changed.add(t);
   }
-  if (!changed.size) throw new Error(skipped ? 'Choose an interior tile. People, graves, shelters and omens stay on dry land. Shipyards are protected.' : 'That terrain is already here.');
-  if (Object.hasOwn(LAND,brush)) repairLand(state);
+  if (!changed.size) throw new Error(skipped ? 'Choose an interior tile. People, graves, shelters and omens stay on dry land. Shipyards and active sailing routes are protected.' : 'That terrain is already here.');
+  if (Object.hasOwn(LAND,brush)) {invalidateCharts(grid.terrain);repairLand(state);}
   for (const a of state.agents) {
     a.memory = a.memory.filter(o => !changed.has(o.tile));
     if (a.goal !== null && !grid.terrain[a.goal]) a.goal = null;
@@ -151,6 +166,7 @@ export function directIntent(a: Agent, size: number, action: Order = 'wait'): In
       break;
     case 'eat': case 'drink': choice.kind = 'consume'; choice.resource = action === 'eat' ? 'food' : 'water'; break;
     case 'forage': case 'fetch': choice.kind = 'gather'; choice.resource = action === 'forage' ? 'food' : 'water'; break;
+    case 'board': choice.reason='embark'; break;
     case 'shipyard': choice.kind='build'; choice.reason='shipyard'; break;
     case 'deliver': choice.kind='build'; choice.reason='boatbuilding'; break;
     case 'chop': choice.kind = 'collect-wood'; break;
@@ -169,6 +185,7 @@ export function intervene(state: State, cmd: Exclude<GodCommand, { type: 'sign' 
   if ((cmd.type === 'create' || (cmd.type === 'person' && cmd.action === 'revive')) && living.length >= config.populationLimit) {
     throw new Error('This world is at its population limit.');
   }
+  if(cmd.type==='voyage') return commission(state,cmd.tile,cmd.destination);
   if (cmd.type === 'farm') return plantField(state,cmd.tile);
   if (cmd.type === 'paint') return { tile: cmd.tiles[0], message: paint(state, cmd) };
   if (cmd.type === 'world') {
@@ -206,6 +223,7 @@ export function intervene(state: State, cmd: Exclude<GodCommand, { type: 'sign' 
   const a = agents[id - 1];
   const revive = cmd.type === 'person' && cmd.action === 'revive';
   if (!a || Boolean(a.death) !== revive) throw new Error(revive ? 'Choose a deceased person.' : 'Choose a living person.');
+  if(!state.grid.terrain[a.tile] && cmd.type==='teleport') throw new Error('Wait until the boat lands.');
   let message: string;
   if (cmd.type === 'teleport') {
     if(config.size===MASSIVE) {

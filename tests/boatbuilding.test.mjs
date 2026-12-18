@@ -149,6 +149,7 @@ test('version 16 saves begin studying after import and replay their original his
   const state=Simulation.create({size:MASSIVE}).snapshot();
   delete state.boatbuildingAfter;
   delete state.shipyardsAfter;
+  delete state.sailingAfter;
   const old=Simulation.restore(state);
   for(let i=0;i<96;i++) old.step();
   const text=await encodeSave(old.snapshot());
@@ -218,6 +219,7 @@ test('a possessed adult can finish rigging and launch from shore',()=>{
 test('v17 stockpiles start construction after import and preserve history through a mid-build save',async()=>{
   const state=Simulation.create({size:MASSIVE}).snapshot();
   delete state.shipyardsAfter;
+  delete state.sailingAfter;
   const old=Simulation.restore(state);
   while(old.tick<240) old.step();
   const text=await encodeSave(old.snapshot());

@@ -10,7 +10,8 @@ type Context = CanvasRenderingContext2D;
 
 export function villageAt(world:Snapshot,tile:number) {
   const villages=world.villages??[];
-  return villages.find(v=>v.boat?.yard?.berth===tile)
+  return villages.find(v=>v.boat?.yard?.voyage?.tile===tile)
+    ?? villages.find(v=>v.boat?.yard?.berth===tile)
     ?? villages.find(v=>v.houses.includes(tile) || v.farms.some(f=>f.tile===tile))
     ?? villages.find(v=>v.roads.some(edge=>edge.includes(tile)));
 }
@@ -19,6 +20,7 @@ export function builtLand(world:Snapshot) {
   const tiles=new Set(world.shelters.map(s=>s.tile));
   for (const v of world.villages??[]) {
     if(v.boat?.yard) tiles.add(v.boat.yard.berth);
+    if(v.boat?.yard?.voyage) tiles.add(v.boat.yard.voyage.tile);
     for (const field of v.farms) tiles.add(field.tile);
     for (const [a,b] of v.roads) { tiles.add(a); tiles.add(b); }
   }
@@ -174,10 +176,10 @@ function shipyard(c:Context,yard:Shipyard,size:number,night:boolean,tick:number)
     if(night) dot('#ffbd544d',-18,-21,11);
     if(!vessel) {
       for(const y of [-6,6]) {path(beam,4,-18,y,22,y);path(sun,1,-18,y-1,22,y-1);}
-    } else path('#ffe1a8',1.6,-18,10,-5,10,10,2);
+    } else if(!yard.voyage || yard.voyage.tile===berth) path('#ffe1a8',1.6,-18,10,-5,10,10,2);
   }
   c.restore();
-  if(used<=DOCK_COST) return;
+  if(used<=DOCK_COST || yard.voyage) return;
 
   const age=vessel?tick-vessel.launched:0;
   const offset=vessel?8+Math.min(4,age*2):0;
@@ -284,7 +286,7 @@ export function drawSettlements(c:Context,world:Snapshot,at:(tile:number)=>Point
   for(const v of villages) {
     const yard=v.boat?.yard;
     if(!yard || u<4 || !visible(at(yard.berth))) continue;
-    if(u<14) dot(yard.vessel?'#fff4af':'#6de9df',...at(yard.berth),2.4);
+    if(u<14) dot(yard.vessel && !yard.voyage?'#fff4af':'#6de9df',...at(yard.berth),2.4);
     else stamp(yard.berth,()=>shipyard(c,yard,world.size,night,world.summary.tick));
   }
   for(const shop of world.businesses) if(shop.closed===null && visible(at(shop.tile))) {

@@ -1,3 +1,5 @@
+import { sailStep } from '../../packages/sim-core/voyages.ts';
+import type { Voyage } from '../../packages/sim-core/voyages.ts';
 import { ageAt, HOURS_PER_YEAR } from '../../packages/sim-core/model.ts';
 import { mix32 } from '../../packages/sim-core/random.ts';
 import type { PersonView } from './protocol.ts';
@@ -25,6 +27,10 @@ export function activity(a: PersonView, controlled = false): string {
   const d = a.decision;
   if (!d || d.kind === 'wait') return controlled ? 'Awaiting orders' : a.sick ? 'Feeling ill' : 'Idle';
   if (d.outcome === 'unavailable') return 'Waiting';
+  if(d.reason==='outpost') return 'Building an outpost';
+  if(d.reason==='sailing') return 'Aboard';
+  if(d.reason==='embark') return 'Heading to ship';
+  if(d.reason==='landfall') return 'Stepping ashore';
   if(d.reason==='shipyard') return d.kind==='build'?'Shipbuilding':'Heading to dock';
   if(d.reason==='boatbuilding') return d.kind==='build'?'Delivered timber':a.wood?'Carrying boat timber':'Seeking timber';
   if (d.kind === 'consume') return d.resource === 'water' ? 'Drinking' : 'Eating';
@@ -148,6 +154,8 @@ type World = import('./protocol.ts').Snapshot;
 export class Crowd {
   #last?: World;
   #since = 0;
+  #legs=new Map<Voyage,number[]>();
+  #aboard=new Map<number,Voyage>();
   #from = new Map<number,number>();
   #faces = new Map<number,number>();
   #hits: PickTarget[] = [];
@@ -155,7 +163,15 @@ export class Crowd {
   #previous=new Map<number,{offset:number;scale:number;door:number}>();
   #people:PersonView[]=[];
   #looks=new Map<number,ReturnType<typeof appearance>>();
-  moving(id:number|null) {return id!==null && this.travelling && this.#from.has(id);}
+  moving(id:number|null) {return id!==null && this.travelling && (this.#from.has(id) || this.#aboard.has(id));}
+  sailing(trip:Voyage) {return this.travelling && this.#legs.has(trip);}
+  shipPoint(trip:Voyage,at:(t:number)=>Point):Point {
+    const leg=this.#legs.get(trip);
+    if(!leg || !this.travelling) return at(trip.tile);
+    const phase=this.#progress*(leg.length-1), i=Math.floor(phase);
+    const a=at(leg[i]),b=at(leg[i+1]);
+    return [a[0]+(b[0]-a[0])*(phase-i),a[1]+(b[1]-a[1])*(phase-i)];
+  }
   duration = 400;
   #progress = 1;
   get travelling() { return this.#progress < 1; }
@@ -179,6 +195,22 @@ export class Crowd {
           scale:(door?.76:1)*(n>1?.79:1),door:door?.29:0});
       }
       this.#from.clear();
+      this.#legs.clear();
+      this.#aboard.clear();
+      for(const v of world.villages??[]) {
+        const trip=v.boat?.yard?.voyage;
+        if(!trip) continue;
+        for(const [i,id] of trip.crew.entries()) {
+          this.#aboard.set(id,trip);
+          this.#layout.set(id,{offset:[-.50,.50,-.19,.19][i],scale:.40,door:.045});
+        }
+        if(!old || reduced || world.fresh || world.viewing!==null || old.viewing!==null || world.summary.tick!==old.summary.tick+1) continue;
+        const prev=old.villages?.find(x=>x.center===v.center)?.boat?.yard?.voyage;
+        if(!prev || prev.step>=trip.step) continue;
+        const leg=[prev.tile];
+        for(let j=prev.step;j<trip.step;j++) leg.push(sailStep(leg.at(-1)!,trip.course[j],world.size));
+        this.#legs.set(trip,leg);
+      }
       if (world.fresh) this.#faces.clear();
       if (old && !reduced && !world.fresh && world.viewing === null && old.viewing === null && world.summary.tick === old.summary.tick+1) {
         for (const a of world.people) {
@@ -192,11 +224,13 @@ export class Crowd {
         }
       }
     }
-    const p = reduced || !this.#from.size ? 1 : Math.max(0, Math.min(1, (time-this.#since)/this.duration));
+    const p = reduced || (!this.#from.size && !this.#legs.size) ? 1 : Math.max(0, Math.min(1, (time-this.#since)/this.duration));
     this.#progress = p*p*(3-2*p);
   }
 
   position(a: PersonView, at: (tile:number)=>Point): Point {
+    const ship=this.#aboard.get(a.id);
+    if(ship && this.#legs.has(ship)) return this.shipPoint(ship,at);
     const old = this.#from.get(a.id);
     const target = at(a.tile);
     if (old === undefined || !this.travelling) return target;
@@ -231,7 +265,7 @@ export class Crowd {
       const layout=this.#layout.get(a.id)!;
       const last=this.#previous.get(a.id)??layout;
       const p=this.#progress;
-      const h=size*look.height*(focus?1:last.scale+(layout.scale-last.scale)*p);
+      const h=size*look.height*(focus && !this.#aboard.has(a.id)?1:last.scale+(layout.scale-last.scale)*p);
       const x=cx+(last.offset+(layout.offset-last.offset)*p)*size;
       const y=cy+h*.43+(last.door+(layout.door-last.door)*p)*unit;
       actors.push({a,x,y,h,look,focus,crown,priority:focus?2:crown?1:0});
@@ -257,7 +291,7 @@ export class Crowd {
     if(scenic) return;
     const labels: {left:number;right:number;y:number}[] = [];
     for (const {a,x,y,h,priority,crown} of actors.reverse()) {
-      if (!priority && (!names || unit<43*ratio)) continue;
+      if (!priority && (this.#aboard.has(a.id) || !names || unit<43*ratio)) continue;
       const active = activity(a,crown);
       const label = (priority ? a.name : a.name.split(' ')[0]).slice(0,26)
         + (priority || (active !== 'Idle' && active !== 'Walking' && unit>62*ratio) ? '  ·  '+active : '');
